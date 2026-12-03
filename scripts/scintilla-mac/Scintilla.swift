@@ -17,7 +17,7 @@ import WebKit
 import CoreGraphics
 import UserNotifications
 
-let VERSION = "2.5"
+let VERSION = "2.6"
 let INK = NSColor(srgbRed: 0.91, green: 0.92, blue: 0.96, alpha: 1), DIM = NSColor(srgbRed: 0.60, green: 0.62, blue: 0.72, alpha: 1)
 let CYAN = NSColor(srgbRed: 0, green: 0.83, blue: 1, alpha: 1), AMBER = NSColor(srgbRed: 0.98, green: 0.70, blue: 0.10, alpha: 1)
 let BULL = NSColor(srgbRed: 0, green: 1, blue: 0.64, alpha: 1), BEAR = NSColor(srgbRed: 1, green: 0.27, blue: 0.42, alpha: 1)
@@ -432,17 +432,18 @@ final class Banners: NSObject, UNUserNotificationCenterDelegate {
   func post(_ it: Item) {
     let n = UNMutableNotificationContent(); (n.title, n.body) = alertLines(it)
     let box = Banners.box(it)
-    n.threadIdentifier = box; n.subtitle = box; n.summaryArgument = box   // 2.3: the box is named on every alert (the subtitle line)
-    // 2.4, 19 Nov: "how are we differentiating the types?" - the box's colour dot (the database names the boxes like the phone apps:
-    // "🔵 Markets", "⚪ Press", "🟡 Earnings & Fed", "🟢 Research & video", "🟩 Urth & system") also leads the title line
-    if let c = box.first, !c.isASCII { n.title = String(c) + " " + n.title }
+    let slug = Banners.slug(box, kind: it.kind), reader = [it.ticker, it.source].compactMap { $0 }.joined(separator: " · ")
+    // 2.6, 2 Dec. Alan: "pretty much the same as it is on my phone ... that tape icon is the main one ... the emojis are garbage". Each box is its own
+    // small app (boxapps/), so its icon is THE icon and nothing else is on the alert. Until he has allowed a box on this Mac, its alerts still come from here.
+    if BoxApps.send(slug, id: it.id, title: n.title, body: n.body, url: it.url ?? "", reader: reader) { note("post \(it.id) \(box) -> \(slug) app"); return }
+    let plain = box.filter { $0.isASCII || $0 == "·" }.trimmingCharacters(in: .whitespaces)   // no emoji
+    n.threadIdentifier = box; n.subtitle = plain; n.summaryArgument = plain   // 2.3: the box is named on every alert (the subtitle line)
     note("post \(it.id) \(box)")
-    n.userInfo = ["url": it.url ?? "", "reader": [it.ticker, it.source].compactMap { $0 }.joined(separator: " · ")]
+    n.userInfo = ["url": it.url ?? "", "reader": reader]
     // 1 Nov: "those Urth ones should be Urth branded". Their mark comes along; macOS moves the file it is given, so it gets a copy.
     // 2.5, 2 Dec. Alan: the Mac notifications "they're not branded, they're not categorized with our icons ... the same as we have on the phone". Every alert
     // now carries its box's neon icon (the same ten as the phone's Home Screen apps) on the right of the banner and in Notification Center.
     // macOS keeps one app icon on the left (the Scintilla logo); ten separate logos there would need ten apps and ten Allow clicks per Mac.
-    let slug = Banners.slug(box, kind: it.kind)
     if let p = Bundle.main.url(forResource: "box-" + slug, withExtension: "png") ?? (it.kind == "urth" ? Bundle.main.url(forResource: "urth", withExtension: "png") : nil) {
       let t = FileManager.default.temporaryDirectory.appendingPathComponent("\(slug)-\(it.id).png"); try? FileManager.default.copyItem(at: p, to: t)
       do { n.attachments = [try UNNotificationAttachment(identifier: slug, url: t, options: nil)] } catch { note("icon \(it.id) \(slug): " + error.localizedDescription) }
@@ -453,6 +454,32 @@ final class Banners: NSObject, UNUserNotificationCenterDelegate {
   func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse, withCompletionHandler h: @escaping () -> Void) {
     let i = r.notification.request.content.userInfo; note("clicked " + r.notification.request.identifier)
     DispatchQueue.main.async { if let s = i["url"] as? String, let u = URL(string: s) { Reader.shared.open(u, title: i["reader"] as? String ?? "") }; h() }
+  }
+}
+
+// ---- the ten box apps: ~/Library/Application Support/Scintilla/boxes/TAPE.app ... each shows its own icon ----
+enum BoxApps {
+  static let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Scintilla/boxes")
+  static let names = ["tape": "TAPE", "ai": "AI BUILD", "macro": "MACRO", "earnings": "EARNINGS", "world": "ASIA · EU", "flash": "FLASH", "research": "RESEARCH", "press": "PRESS", "home": "HOME", "urth": "URTH"]
+  static func app(_ slug: String) -> URL? { guard let n = names[slug] else { return nil }; let u = dir.appendingPathComponent(n + ".app"); return FileManager.default.fileExists(atPath: u.path) ? u : nil }
+  static func open(_ u: URL) { let c = NSWorkspace.OpenConfiguration(); c.activates = false; c.addsToRecentItems = false; c.promptsUserIfNeeded = false; NSWorkspace.shared.openApplication(at: u, configuration: c) { _, e in if let e = e { note("box app: " + e.localizedDescription) } } }
+  // the box app wrote "2 ..." once he allowed it; anything else: it is opened so it can ask or re-read its permission, and the caller posts the alert itself
+  static func send(_ slug: String, id: Int64, title: String, body: String, url: String, reader: String) -> Bool {
+    guard let u = app(slug) else { return false }
+    let st = (try? String(contentsOf: dir.appendingPathComponent(slug + "/status"), encoding: .utf8)) ?? ""
+    if !st.hasPrefix("2 ") || st.hasSuffix(" 0") { open(u); return false }
+    let sp = dir.appendingPathComponent(slug + "/spool"), f = sp.appendingPathComponent(String(format: "%012lld.json", id))
+    try? FileManager.default.createDirectory(at: sp, withIntermediateDirectories: true)
+    guard let d = try? JSONSerialization.data(withJSONObject: ["id": String(id), "title": title, "body": body, "url": url, "reader": reader]), (try? d.write(to: f, options: .atomic)) != nil else { return false }
+    open(u)
+    // it may have been quitting at that very moment: look again, twice
+    for t in [4.0, 15.0] { DispatchQueue.main.asyncAfter(deadline: .now() + t) { if FileManager.default.fileExists(atPath: f.path) { open(u) } } }
+    return true
+  }
+  static func listen() {
+    DistributedNotificationCenter.default().addObserver(forName: .init("com.scintilla.notify.open"), object: nil, queue: .main) { n in
+      if let s = n.userInfo?["url"] as? String, let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? "") { Reader.shared.open(u, title: n.userInfo?["reader"] as? String ?? "") }
+    }
   }
 }
 
@@ -481,6 +508,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in self?.poll() }
     Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tickCards() }
     poll()
+    BoxApps.listen()
     if let c = cfg { XColumn.shared.start(c) }
     NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.rebuildPanels() }
   }
