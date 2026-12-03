@@ -17,7 +17,7 @@ import WebKit
 import CoreGraphics
 import UserNotifications
 
-let VERSION = "2.4"
+let VERSION = "2.5"
 let INK = NSColor(srgbRed: 0.91, green: 0.92, blue: 0.96, alpha: 1), DIM = NSColor(srgbRed: 0.60, green: 0.62, blue: 0.72, alpha: 1)
 let CYAN = NSColor(srgbRed: 0, green: 0.83, blue: 1, alpha: 1), AMBER = NSColor(srgbRed: 0.98, green: 0.70, blue: 0.10, alpha: 1)
 let BULL = NSColor(srgbRed: 0, green: 1, blue: 0.64, alpha: 1), BEAR = NSColor(srgbRed: 1, green: 0.27, blue: 0.42, alpha: 1)
@@ -422,6 +422,13 @@ final class Banners: NSObject, UNUserNotificationCenterDelegate {
     if k == "press" { return "Press releases" }
     return "Markets"
   }
+  // the database's box name ("🟣 AI BUILD") to its icon file
+  static func slug(_ box: String, kind: String) -> String {
+    if kind == "urth" { return "urth" }
+    let b = box.uppercased()
+    for (w, f) in [("TAPE", "tape"), ("AI BUILD", "ai"), ("MACRO", "macro"), ("EARNINGS", "earnings"), ("ASIA", "world"), ("FLASH", "flash"), ("RESEARCH", "research"), ("PRESS", "press"), ("URTH", "urth"), ("HOME", "home"), ("VIDEO", "research"), ("MARKETS", "tape"), ("VOLUME", "tape"), ("SYSTEM", "home")] where b.contains(w) { return f }
+    return "tape"
+  }
   func post(_ it: Item) {
     let n = UNMutableNotificationContent(); (n.title, n.body) = alertLines(it)
     let box = Banners.box(it)
@@ -432,9 +439,13 @@ final class Banners: NSObject, UNUserNotificationCenterDelegate {
     note("post \(it.id) \(box)")
     n.userInfo = ["url": it.url ?? "", "reader": [it.ticker, it.source].compactMap { $0 }.joined(separator: " · ")]
     // 1 Nov: "those Urth ones should be Urth branded". Their mark comes along; macOS moves the file it is given, so it gets a copy.
-    if it.kind == "urth", let p = Bundle.main.url(forResource: "urth", withExtension: "png") {
-      let t = FileManager.default.temporaryDirectory.appendingPathComponent("urth-\(it.id).png"); try? FileManager.default.copyItem(at: p, to: t)
-      if let a = try? UNNotificationAttachment(identifier: "urth", url: t, options: nil) { n.attachments = [a] }
+    // 2.5, 2 Dec. Alan: the Mac notifications "they're not branded, they're not categorized with our icons ... the same as we have on the phone". Every alert
+    // now carries its box's neon icon (the same ten as the phone's Home Screen apps) on the right of the banner and in Notification Center.
+    // macOS keeps one app icon on the left (the Scintilla logo); ten separate logos there would need ten apps and ten Allow clicks per Mac.
+    let slug = Banners.slug(box, kind: it.kind)
+    if let p = Bundle.main.url(forResource: "box-" + slug, withExtension: "png") ?? (it.kind == "urth" ? Bundle.main.url(forResource: "urth", withExtension: "png") : nil) {
+      let t = FileManager.default.temporaryDirectory.appendingPathComponent("\(slug)-\(it.id).png"); try? FileManager.default.copyItem(at: p, to: t)
+      do { n.attachments = [try UNNotificationAttachment(identifier: slug, url: t, options: nil)] } catch { note("icon \(it.id) \(slug): " + error.localizedDescription) }
     }
     UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "card-\(it.id)", content: n, trigger: nil)) { if let e = $0 { note("post \(it.id): " + e.localizedDescription) } }
   }
