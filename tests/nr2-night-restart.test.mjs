@@ -114,12 +114,14 @@ const SEVEN_OCT = [
 for (const [name, opts] of SEVEN_OCT) {
   test(`restart switched off = the 7 Oct job: ${name}`, () => {
     const { then = [], ...first } = opts;
-    const off = (o) => ({ ...o, env: { ...(o.env || {}), RESTART_APPS: "no" } });
+    /* 18 Dec 2026 (NR8): NOTIFY_NOTE=yes on both sides keeps this a comparison of the reload itself; the 7 Oct kit always posts the
+       notification, and the default without it is tested in "NR5 + NR8" */
+    const off = (o) => ({ ...o, env: { ...(o.env || {}), RESTART_APPS: "no", NOTIFY_NOTE: "yes" } });
     let a = night({ ...off(first), kit: NR1_KIT }), b = night(off(first));
     for (const step of [null, ...then]) {
       if (step) { a = night({ ...off(step), kit: NR1_KIT, dir: a.dir }); b = night({ ...off(step), dir: b.dir }); }
       assert.equal(b.run.status, a.run.status, b.run.stderr);
-      assert.deepEqual(b.asked, a.asked, "asked the Mac something else");
+      assert.deepEqual(b.asked.map(noTime), a.asked.map(noTime), "asked the Mac something else"); // the note carries its minute: two runs can straddle one
       assert.deepEqual(b.acts.concat(b.awake), [], "nothing is closed, opened or kept awake");
       assert.equal(noTime(b.note), noTime(a.note));
       assert.equal(noTime(b.last), noTime(a.last));
@@ -796,13 +798,17 @@ test("NR5: with the macOS setting on the walk still finds the window and says ac
   assert.match(readFileSync(join(KIT, "config.example.env"), "utf8"), /^WALK_DESKTOPS=yes$/m);
 });
 
-test("NR5: the box never blocks - the nightly job prints no NOTE line: the note goes to LAST-NIGHT.txt and the log, and a notification is posted; a supervised test still gets its box line", () => {
+test("NR5 + NR8: the box never blocks - the nightly job prints no NOTE line: the note goes to LAST-NIGHT.txt and the log, no notification unless NOTIFY_NOTE=yes; a supervised test still gets its box line", () => {
   const n = night({ env: { FAKE_STATION_WHERE: "elsewhere", FAKE_STUCK: "1" } });
   assert.doesNotMatch(n.run.stdout, /^NOTE\t/m, "nothing on stdout for the launcher to show");
   assert.match(n.log, /NOTE \(not a box; in LAST-NIGHT\.txt\): Night reload, .*: the Station and X were not reloaded: the Station could not be reached/);
-  assert.match(n.log, /a notification is posted instead of a box \(posted\)/);
-  assert.ok(n.gui.some((c) => /^notify There is a note for you in Scintilla\/night-reload\/LAST-NIGHT\.txt: Night reload, /.test(c)), n.gui.join("\n"));
+  assert.match(n.log, /no notification \(NOTIFY_NOTE=no\): the note is for the sessions/);
+  assert.equal(n.gui.filter((c) => /^notify /.test(c)).length, 0, "18 Dec 2026: no notification by default");
   assert.match(n.last, /^Night reload, .*the Station could not be reached/);
+  const on = night({ env: { FAKE_STATION_WHERE: "elsewhere", FAKE_STUCK: "1", NOTIFY_NOTE: "yes" } });
+  assert.match(on.log, /a notification is posted instead of a box \(posted\)/);
+  assert.ok(on.gui.some((c) => /^notify There is a note for you in Scintilla\/night-reload\/LAST-NIGHT\.txt: Night reload, /.test(c)), on.gui.join("\n"));
+  assert.match(readFileSync(join(KIT, "config.example.env"), "utf8"), /^NOTIFY_NOTE=no$/m);
   const t = night({ mode: "test", env: { FAKE_STATION_WHERE: "elsewhere", FAKE_STUCK: "1", TEST_IDLE_SECONDS: "0" } });
   assert.match(t.run.stdout, /^NOTE\tNight reload, .*could not be reached/m, "a person started the test and gets the line for a box");
   assert.equal(t.gui.filter((c) => /^notify /.test(c)).length, 0);

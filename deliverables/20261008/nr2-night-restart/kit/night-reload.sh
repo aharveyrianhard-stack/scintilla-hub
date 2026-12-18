@@ -91,6 +91,7 @@ BROWSER="${BROWSER:-auto}"                    # auto | brave | chrome
 RELOAD_STATION="${RELOAD_STATION:-yes}"
 RELOAD_X="${RELOAD_X:-yes}"
 RELOAD_HUB="${RELOAD_HUB:-no}"                # the Hub reloads itself at night and keeps Alan's place; see the neighbours above
+NOTIFY_NOTE="${NOTIFY_NOTE:-no}"              # 18 Dec 2026: the morning note is for the sessions (LAST-NIGHT.txt + log); yes = also a notification (NR5)
 X_HEALTH_CLIENT="${X_HEALTH_CLIENT:-}"        # this browser's 8-character id on the X health page; guessed from that page if empty
 LOAD_WAIT="${LOAD_WAIT:-25}"                  # seconds for the Station and X to load before the shortcut
 HEALTH_WAIT="${HEALTH_WAIT:-240}"             # seconds to wait for a fresh "X is working" report (the Station reports once a minute)
@@ -488,8 +489,15 @@ finish() {
       # 16 Oct 2026: at night nobody clicks. A NOTE line on stdout made the launcher show a box that waited for a click (twenty hours), kept
       # the launcher alive, and blocked every later start ("was already running"). The note is in LAST-NIGHT.txt and the log; a
       # notification at the top right says there is one, and waits for nobody.
+      # 18 Dec 2026: no notification either, unless NOTIFY_NOTE=yes. Posted nearly every night on the iMac ("screen stayed locked",
+      # "X could not be reached") and five times it asked Alan to press the old X Bridge shortcut, obsolete since X moved into
+      # Scintilla.app's own window (1 Nov). Alan does not run steps; the sessions read LAST-NIGHT.txt and this log.
       say "NOTE (not a box; in LAST-NIGHT.txt): $NOTE_TEXT"
-      say "a notification is posted instead of a box ($(gui notify "There is a note for you in Scintilla/night-reload/LAST-NIGHT.txt: $NOTE_TEXT"))"
+      if [ "$NOTIFY_NOTE" = yes ]; then
+        say "a notification is posted instead of a box ($(gui notify "There is a note for you in Scintilla/night-reload/LAST-NIGHT.txt: $NOTE_TEXT"))"
+      else
+        say "no notification (NOTIFY_NOTE=no): the note is for the sessions, in LAST-NIGHT.txt and this log"
+      fi
     else
       printf 'NOTE\t%s\n' "$NOTE_TEXT"
     fi
