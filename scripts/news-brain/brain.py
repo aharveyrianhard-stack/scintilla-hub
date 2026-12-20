@@ -370,8 +370,27 @@ def vault_index():
     try: subprocess.run(["/usr/bin/rsync", "-a", "--delete", "--exclude", ".obsidian/workspace*", "-e", "ssh -i " + HOME + "/.ssh/id_imac -o BatchMode=yes -o ConnectTimeout=5", VAULT + "/", "alanharvey@192.168.0.204:News\\ Brain/"], capture_output=True, timeout=60)
     except Exception as e: log("no copy to the iMac", str(e)[:120])
 
+def judge_alive(pid):
+    try: return "judge.py" in subprocess.run(["/bin/ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True, timeout=5).stdout
+    except Exception: return False
+
+def judge_start():
+    # 20 Dec 2026 (dispatch SCINTILLA-20261220-MKT21 D). Alan: "I like the rules, but also ... there should be some ... discretion on things that come in".
+    # judge.py keeps the free local model loaded and reads every new card for the few that cannot wait (a CRITICAL copy goes to the phone at once);
+    # it runs about 14.5 minutes, so every tick starts the next one. Its own session, so it outlives the tick; log ~/Library/Logs/scintilla-judge.log
+    j = SUP + "/judge.py"; llm = SUP + "/llm/venv/bin/python"
+    if not (os.path.exists(j) and os.path.exists(llm)) or os.path.exists(WORK + "/judge.off"): return
+    try:
+        if judge_alive(int(open(WORK + "/judge.pid").read().strip() or 0)): return
+    except (OSError, ValueError): pass
+    with open(HOME + "/Library/Logs/scintilla-judge.log", "a") as out:
+        subprocess.Popen([llm, j], stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=True, cwd=SUP)
+    log("judge started")
+
 def tick():
     lock = WORK + "/tick.lock"
+    try: judge_start()
+    except Exception as e: log("judge start error", str(e)[:160])
     try:
         if os.path.exists(lock) and time.time() - os.path.getmtime(lock) < 3000: return
         open(lock, "w").write(str(os.getpid()))
