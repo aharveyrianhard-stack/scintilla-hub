@@ -166,7 +166,9 @@ async function phoneFanOut(dry = false) {
    'morning sending' (claimed, notify_claim_morning) -> 'morning roll-up' with phone_sent = devices reached; a failed send goes back to
    'morning' and the next run (every 15 min, 10:00-12:45 UTC) tries again. Rollback: staging/notify-fast-20261220/ROLLBACK.sql */
 const BOX_HOME = (box: string) => "https://station.scintillahub.ai/notify/b/" + box + "/";
-const ROLL_BODY_MAX = 2400;   // a Web Push message carries about 4 KB once encrypted; the rest is in the tap
+const ROLL_BODY_BYTES = 2800;   // Apple refuses a Web Push message over 4,096 bytes once encrypted: body <= 2,800 UTF-8 bytes keeps the whole
+                                // message near 3,200 even when the headlines are Korean or Japanese (3 bytes a character); the rest is in the tap
+const utf8 = (x: string) => new TextEncoder().encode(x).length;
 const nyHM = (iso: string) => new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
 const nyDay = (d = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(d);
 function rollupText(rows: (Row & { at: string })[]) {
@@ -180,8 +182,9 @@ function rollupText(rows: (Row & { at: string })[]) {
     let line = nyHM(r.at) + " " + (who && !head.toUpperCase().startsWith(who.toUpperCase()) ? who + " · " : "") + head;
     if (line.length > 150) line = line.slice(0, 149).replace(/\s+\S*$/, "") + "…";
     const tail = left > 1 ? 40 : 0;   // room for the "+ N more" line
-    if (used + line.length + 1 + tail > ROLL_BODY_MAX) break;
-    lines.push(line); used += line.length + 1; left--;
+    const b = utf8(line) + 2;          // + the newline, which the JSON payload writes as two bytes
+    if (used + b + tail > ROLL_BODY_BYTES) break;
+    lines.push(line); used += b; left--;
   }
   if (left > 0) lines.push("+ " + left + " more · tap for the whole list");
   return { title, body: lines.join("\n") };
@@ -209,7 +212,7 @@ async function morningRollup(dry = false, note = "morning") {
       plan.push({ box, cards: rs.length, sent: 0, errors: ["no app for this box"] }); continue;
     }
     try {
-      const res = await sendOne(to, false, { title, body, url: "https://station.scintillahub.ai/notify/", tag: "overnight-" + box + "-" + day, level: 2, bodyMax: ROLL_BODY_MAX });
+      const res = await sendOne(to, false, { title, body, url: "https://station.scintillahub.ai/notify/", tag: "overnight-" + box + "-" + day, level: 2, bodyMax: 4000 });   // rollupText already kept the body under ROLL_BODY_BYTES
       sent += res.sent; failed += res.failed; errors.push(...res.errors);
       await pg("notify_stream?id=in.(" + ids + ")", { method: "PATCH", body: JSON.stringify(res.sent > 0
         ? { phone_at: new Date().toISOString(), phone_sent: res.sent, phone_note: "morning roll-up" }
