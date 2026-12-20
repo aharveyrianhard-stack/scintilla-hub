@@ -9,8 +9,8 @@
 # A card the model judges CRITICAL is posted again as a CRITICAL copy: level 1 (the Macs stay quiet, they already spoke), critical = true
 # (the phone sends it at once, day or night, to the CRITICAL app), "Not confirmed yet" when it rests on one unnamed source.
 # Guards: at most JUDGE_MAX_PER_HOUR copies an hour, one copy per story (same words within 6 hours), cards older than 10 minutes are skipped,
-# a card a producer already marked critical is left alone, and so is any event already sent as CRITICAL in 6 hours: same key, same words, or
-# (a second, separate model question) the same incident retold. Each card waits 20 s first so a producer's own ring can land. Every verdict goes to brain/judge.jsonl; the log is ~/Library/Logs/scintilla-judge.log.
+# a card a producer already marked critical is left alone, and so is any event already sent as CRITICAL: same key or same words (6 h), or
+# (a second, separate model question) the same incident retold (18 h). Each card waits 20 s first so a producer's own ring can land. Every verdict goes to brain/judge.jsonl; the log is ~/Library/Logs/scintilla-judge.log.
 # Stop it: touch "~/Library/Application Support/Scintilla/brain/judge.off" (brain.py then starts no new one; the running one ends within 15 min).
 #   python judge.py                 the live loop
 #   python judge.py --replay 48     judge the last 48 hours of cards, print what it would have marked, post nothing
@@ -60,6 +60,7 @@ EXAMPLES = [
     ("RED SEA · Bulk carrier struck by Houthi missile near Hodeidah, crew evacuated", "Newswires", {"critical": True, "confirmed": True, "why": "new missile hit on a ship in the Red Sea"}),
     ("OIL · Oil jumps 4% after this week's tanker attacks", "Newswires", {"critical": False, "confirmed": True, "why": "market reaction, not a new event"}),
     ("OIL · At least nine tankers hit across the Gulf this week", "Newswires", {"critical": False, "confirmed": True, "why": "a tally of earlier attacks"}),
+    ("IRAN · Iranian drone launches triple over the past week", "Newswires", {"critical": False, "confirmed": True, "why": "a count, not a new attack"}),
     ("CHINA · PBOC injects 180 billion yuan via 7-day reverse repos", "Newswires", {"critical": False, "confirmed": True, "why": "routine daily liquidity operation"}),
     ("OIL · Ukraine says its drones hit a Russian oil refinery in Volgograd", "Newswires", {"critical": False, "confirmed": False, "why": "routine strike in the Ukraine-Russia war"}),
 ]
@@ -109,10 +110,10 @@ def same_incident(model, tok, generate, title, earlier):   # 20 Dec test: 4 of 4
     except Exception: return False
 
 _SENT = {"at": 0, "titles": []}
-def recent_critical():   # titles of CRITICAL cards from the last 6 hours, newest first (cached 60 s)
+def recent_critical():   # titles of CRITICAL cards from the last 18 hours, newest first (cached 60 s); "overnight:" recaps come ~11 h later
     if time.time() - _SENT["at"] > 60:
-        since = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=6)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        try: _SENT["titles"] = [x.get("title") for x in rest("notify_stream?select=title&critical=is.true&at=gt." + since + "&order=id.desc&limit=12")]; _SENT["at"] = time.time()
+        since = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=18)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        try: _SENT["titles"] = [x.get("title") for x in rest("notify_stream?select=title&critical=is.true&at=gt." + since + "&order=id.desc&limit=8")]; _SENT["at"] = time.time()
         except Exception: pass
     return _SENT["titles"]
 
@@ -150,8 +151,8 @@ def replay(hours, until=0):
     for r in rows:
         v = judge_one(model, tok, generate, r)
         if v["critical"]:
-            t = parse_at(r["at"]); w = words(r.get("title")); prior = [x for x in reversed(sent) if (t - x[0]).total_seconds() < 6 * 3600]
-            dup = any(same_story(w, x[1]) for x in prior) or same_incident(model, tok, generate, r.get("title"), [x[2] for x in prior][:8])
+            t = parse_at(r["at"]); w = words(r.get("title")); prior = [x for x in reversed(sent) if (t - x[0]).total_seconds() < 18 * 3600]
+            dup = any(same_story(w, x[1]) for x in prior if (t - x[0]).total_seconds() < 6 * 3600) or same_incident(model, tok, generate, r.get("title"), [x[2] for x in prior][:8])
             if not dup: sent.append((t, w, r.get("title")))
             hits.append((r, v, dup))
     took = time.time() - t0
@@ -188,7 +189,7 @@ def live():
                     w = words(r.get("title")); sent = already_critical(r, w)
                     if sent: rec["held"] = "already sent CRITICAL by " + sent
                     elif any(same_story(w, x[1]) for x in stories): rec["held"] = "same story within 6 h"
-                    elif same_incident(model, tok, generate, r.get("title"), recent_critical()[:8]): rec["held"] = "same incident as a CRITICAL card in the last 6 h"
+                    elif same_incident(model, tok, generate, r.get("title"), recent_critical()[:8]): rec["held"] = "same incident as a CRITICAL card in the last 18 h"
                     elif len(posted) >= MAX_PER_HOUR: rec["held"] = "hourly cap"
                     else:
                         try: rec["posted"] = "dry" if DRY else post_copy(r, v); posted.append(time.time()); stories.append([time.time(), w]); _SENT["at"] = 0; log("CRITICAL" + (" (dry)" if DRY else ""), r["id"], str(r.get("title"))[:90], "|", v["why"])
