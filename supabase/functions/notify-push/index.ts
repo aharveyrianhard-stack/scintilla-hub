@@ -14,6 +14,9 @@
 //   POST ?mode=morning               → v16: the night's level 1-2 cards, one alert per box once the night window ends (pg_cron 'notify-morning-rollup').
 //   POST ?mode=morning&dry=1[&note=night] → v16: that plan (title, body, devices per box) without sending; note=night previews from the cards
 //                                      the old rule left unsent, to see what a morning would have looked like.
+//   v17, 20 Dec 2026 — CRITICAL: a card with critical = true goes at once at any hour, to the phone's CRITICAL app (n-critical, the database
+//                                      picks it once that app is on the phone) or, until then, to its usual box with "CRITICAL · " in front;
+//                                      unconfirmed = true starts the text with "Not confirmed yet · ".
 //   v16, 20 Dec 2026 — NOTHING DROPPED AT NIGHT: a level 1-2 card that lands 22:00-06:30 New York time is held (phone_note 'morning'), not
 //                                      dropped ('night'), and reaches Notification Center in that box's 06:30 alert. Level 3 still goes at once.
 //   v15, 28 Nov 2026 — COMPLETE SUMMARIES: the phone's body is the headline + the first paragraph, cut at a whole sentence (summary.mjs).
@@ -70,7 +73,7 @@ type Msg = { kind: string; key: string; title: string; body?: string; url?: stri
 /* ---- 1 Nov: the phone's end of the switchboard ---- */
 const NTFY_TOPIC = Deno.env.get("NTFY_TOPIC") || "";
 const MAX_PER_RUN = 40, STALE_MIN = 30;
-type Row = { id: number; level: number; kind: string; ticker: string | null; title: string; body: string | null; source: string | null; url: string | null; pct: number | null; key: string; phone_box?: string | null };
+type Row = { id: number; level: number; kind: string; ticker: string | null; title: string; body: string | null; source: string | null; url: string | null; pct: number | null; key: string; phone_box?: string | null; critical?: boolean; unconfirmed?: boolean };
 const pctText = (v: number | null) => v == null ? "" : (v >= 0 ? "+" : "") + Number(v).toFixed(1) + "%";
 /* 2 Nov. Alan: "Notifications on the phone are different ... It's not the same thing with the sentence and the summary ... Everything needs to match on iPhone, iMac, and MacBook Pro. Same things."
    The same card as the Macs (Scintilla.swift CardView): the name, the day's move and where it came from, then the headline, then its second line. */
@@ -79,7 +82,10 @@ function phoneLines(r: Row) {
   const who = r.kind === "urth" ? "URTH" : r.kind === "system" ? "THIS MAC" : isVolume ? "VOLUME" : r.ticker || (r.level >= 3 ? "SCINTILLA" : "MARKET");
   /* v15, 28 Nov (Alan: "that summary should be complete in the space that the notification center allows. I click in and then I can see more
      detail."): the headline, then the body's first paragraph in whole sentences within 300 characters; the tap shows the whole card. */
-  return { title: [who, pctText(r.pct)].filter(Boolean).join(" ") + (r.source ? " · " + r.source : ""), body: phoneBody(r.title, r.body) };
+  const title = [who, pctText(r.pct)].filter(Boolean).join(" ") + (r.source ? " · " + r.source : "");
+  /* v17, 20 Dec: CRITICAL says so when it lands in an ordinary box (its own app says it with its icon); an unconfirmed card says so first */
+  return { title: (r.critical && r.phone_box !== "n-critical" ? "CRITICAL · " : "") + title,
+           body: (r.unconfirmed ? "Not confirmed yet · " : "") + phoneBody(r.title, r.body) };
 }
 type Sub = { endpoint: string; p256dh: string; auth: string; device: string | null; ua: string | null; box: string | null; url?: string };
 /* 19 Nov (coordinator). THE PHONE'S BOXES. Alan, 12:33 ET (relayed): "what are we gonna do about the notification center on the phone, buddy?" The Macs file
@@ -124,16 +130,17 @@ async function phoneFanOut(dry = false) {
      (trigger notify_stream_kick_phone) as well as every minute, so runs can overlap. The real pass CLAIMS its cards
      (notify_claim_phone: FOR UPDATE SKIP LOCKED, marked 'sending'), so no two runs ever take the same card. The dry run only reads. */
   const rows: Row[] = dry
-    ? await pg("notify_stream?select=id,level,kind,ticker,title,body,source,url,pct,key,phone_box&phone_at=is.null&order=id.asc&limit=200")
+    ? await pg("notify_stream?select=id,level,kind,ticker,title,body,source,url,pct,key,phone_box,critical,unconfirmed&phone_at=is.null&order=id.asc&limit=200")
     : ((await rpc("notify_claim_phone", { p_limit: quiet ? 200 : MAX_PER_RUN })) || []);
   const done = async (ids: number[], n: number, note: string | null) => { if (ids.length && !dry) await pg("notify_stream?id=in.(" + ids.join(",") + ")", { method: "PATCH", body: JSON.stringify({ phone_at: new Date().toISOString(), phone_sent: n, phone_note: note }) }); };
-  const go = quiet ? rows.filter((r) => r.level >= 3) : rows;
-  if (quiet) await done(rows.filter((r) => r.level < 3).map((r) => r.id), 0, "morning");
+  const now3 = (r: Row) => r.level >= 3 || !!r.critical;   // v17: a CRITICAL card goes at once, like level 3
+  const go = quiet ? rows.filter(now3) : rows;
+  if (quiet) await done(rows.filter((r) => !now3(r)).map((r) => r.id), 0, "morning");
   const subs: Sub[] = (await pg("push_subscriptions?select=endpoint,p256dh,auth,device,ua,box")) || [];
   if (!go.length) return { pending: 0, sent: 0, quiet, ...(dry ? { dry, devices: subs.map((s) => (s.device || "?") + "/" + (s.box || "all")) } : {}) };
   const iphoneOnWebPush = subs.some((s) => /iphone/i.test(String(s.ua || "") + String(s.device || "")));
   const useNtfy = !iphoneOnWebPush;
-  const single = go.filter((r) => r.level >= 3).concat(go.filter((r) => r.level < 3)).slice(0, MAX_PER_RUN);   // what does not fit goes on the next minute's run
+  const single = go.filter(now3).concat(go.filter((r) => !now3(r))).slice(0, MAX_PER_RUN);   // what does not fit goes on the next minute's run
   /* v14: a claimed card this run does not send goes back in the queue (never stuck as 'sending') */
   const release = async (ids: number[]) => { if (ids.length && !dry) await pg("notify_stream?id=in.(" + ids.join(",") + ")", { method: "PATCH", body: JSON.stringify({ phone_at: null, phone_note: null }) }); };
   await release(go.filter((r) => !single.includes(r)).map((r) => r.id));
@@ -147,7 +154,7 @@ async function phoneFanOut(dry = false) {
     const q = "?id=" + r.id + "&k=" + k, box = r.phone_box || "markets";
     const to = routeFor(subs, box).map((s) => (s.box ? { ...s, url: BOX_CARD(s.box) + q } : s));   // a box app opens the card inside itself
     if (dry) { plan.push({ id: r.id, level: r.level, box, title: r.title.slice(0, 60), to: to.map((s) => (s.device || "?") + "/" + (s.box || "all")) }); continue; }
-    const res = await sendOne(to, useNtfy, { title, body, url: "https://station.scintillahub.ai/notify/card.html" + q, tag: "card-" + r.id, level: r.level });   // by card id: a shared tag makes the phone replace the last alert, and keys often share their first 60 characters
+    const res = await sendOne(to, useNtfy, { title, body, url: "https://station.scintillahub.ai/notify/card.html" + q, tag: "card-" + r.id, level: r.critical ? 3 : r.level });   // by card id: a shared tag makes the phone replace the last alert, and keys often share their first 60 characters
     sent += res.sent; failed += res.failed; errors.push(...res.errors);
     await done([r.id], res.sent, res.errors[0] || null);
     doneIds.add(r.id);
