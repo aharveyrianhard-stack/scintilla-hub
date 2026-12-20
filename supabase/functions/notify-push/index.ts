@@ -11,6 +11,11 @@
 //                                      and, while the iPhone has not, to the ntfy app it already has (NTFY_TOPIC in this function's secrets, never printed).
 //   POST ?mode=stream&dry=1          → v13: the routing plan for the waiting cards (which device and box each would go to); sends nothing, marks nothing.
 //   POST ?mode=lines&id=N            → v15: what the phone says for card N ({ title, body }); sends nothing, marks nothing.
+//   POST ?mode=morning               → v16: the night's level 1-2 cards, one alert per box once the night window ends (pg_cron 'notify-morning-rollup').
+//   POST ?mode=morning&dry=1[&note=night] → v16: that plan (title, body, devices per box) without sending; note=night previews from the cards
+//                                      the old rule left unsent, to see what a morning would have looked like.
+//   v16, 20 Dec 2026 — NOTHING DROPPED AT NIGHT: a level 1-2 card that lands 22:00-06:30 New York time is held (phone_note 'morning'), not
+//                                      dropped ('night'), and reaches Notification Center in that box's 06:30 alert. Level 3 still goes at once.
 //   v15, 28 Nov 2026 — COMPLETE SUMMARIES: the phone's body is the headline + the first paragraph, cut at a whole sentence (summary.mjs).
 //   v13, 19 Nov 2026 — THE PHONE'S BOXES: a card goes to the Home Screen app of its box (push_subscriptions.box); the all-in-one app keeps every card
 //                                      whose box that same device has not added. ?mode=test takes { device, box } to reach one test device only.
@@ -88,10 +93,10 @@ function routeFor(subs: Sub[], box: string) {
   const added = new Set(subs.filter((s) => s.box === box).map((s) => s.device || ""));
   return subs.filter((s) => (s.box ? s.box === box : !added.has(s.device || "")));
 }
-async function sendOne(subs: Sub[], useNtfy: boolean, m: { title: string; body: string; url: string; tag: string; level: number }) {
+async function sendOne(subs: Sub[], useNtfy: boolean, m: { title: string; body: string; url: string; tag: string; level: number; bodyMax?: number }) {
   let sent = 0, failed = 0; const errors: string[] = [];
   const payloads = new Map<string, string>(), at = new Date().toISOString();
-  const payloadFor = (url: string) => { let p = payloads.get(url); if (!p) { p = JSON.stringify({ title: m.title.slice(0, 120), body: m.body.slice(0, 300), url, tag: m.tag, at }); payloads.set(url, p); } return p; };
+  const payloadFor = (url: string) => { let p = payloads.get(url); if (!p) { p = JSON.stringify({ title: m.title.slice(0, 120), body: m.body.slice(0, m.bodyMax || 300), url, tag: m.tag, at }); payloads.set(url, p); } return p; };
   for (const s of subs) {
     try {
       const r = await sendPush(s, payloadFor(s.url || m.url), VAPID, { ttl: 3600, urgency: m.level >= 3 ? "high" : "normal", topic: null });
@@ -108,7 +113,9 @@ async function sendOne(subs: Sub[], useNtfy: boolean, m: { title: string; body: 
   return { sent, failed, errors };
 }
 async function phoneFanOut(dry = false) {
-  // every card the Macs show, one by one, no roll-ups. At night only level 3 buzzes the phone; the rest stay in the list and are not sent later in a burst.
+  // every card the Macs show, one by one. At night only level 3 buzzes the phone; v16 (20 Dec, Alan: "everything has to come to the notification
+  // center on the phone, bud"): the rest are HELD (phone_note 'morning') and reach Notification Center in their box's 06:30 alert (morningRollup),
+  // one alert per box, not a burst of single ones. Before v16 they were marked 'night' and never sent: 559 cards in the week to 20 Dec.
   // dry (v13): the routing plan for what is waiting - nothing is sent and nothing is marked
   const quiet = await rpc("push_quiet_now");
   const stale = new Date(Date.now() - STALE_MIN * 60000).toISOString();
@@ -121,7 +128,7 @@ async function phoneFanOut(dry = false) {
     : ((await rpc("notify_claim_phone", { p_limit: quiet ? 200 : MAX_PER_RUN })) || []);
   const done = async (ids: number[], n: number, note: string | null) => { if (ids.length && !dry) await pg("notify_stream?id=in.(" + ids.join(",") + ")", { method: "PATCH", body: JSON.stringify({ phone_at: new Date().toISOString(), phone_sent: n, phone_note: note }) }); };
   const go = quiet ? rows.filter((r) => r.level >= 3) : rows;
-  if (quiet) await done(rows.filter((r) => r.level < 3).map((r) => r.id), 0, "night");
+  if (quiet) await done(rows.filter((r) => r.level < 3).map((r) => r.id), 0, "morning");
   const subs: Sub[] = (await pg("push_subscriptions?select=endpoint,p256dh,auth,device,ua,box")) || [];
   if (!go.length) return { pending: 0, sent: 0, quiet, ...(dry ? { dry, devices: subs.map((s) => (s.device || "?") + "/" + (s.box || "all")) } : {}) };
   const iphoneOnWebPush = subs.some((s) => /iphone/i.test(String(s.ua || "") + String(s.device || "")));
@@ -150,6 +157,71 @@ async function phoneFanOut(dry = false) {
   /* the phone route failing must not be silent: one card on the Macs an hour (level 1: it does not try the failing route again) */
   if (errors.length) { const hour = new Date().toISOString().slice(0, 13); await pg("notify_stream?on_conflict=key", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" }, body: JSON.stringify([{ level: 1, kind: "ops", title: "Phone alerts are failing", body: errors[0], source: "SCINTILLA", key: "ops|phone-route|" + hour }]) }).catch(() => {}); }
   return { pending: go.length - single.length, single: single.length, sent, failed, errors: errors.slice(0, 6), via: { webPush: (subs || []).length, ntfy: useNtfy && !!NTFY_TOPIC } };
+}
+
+/* ---- v16, 20 Dec 2026: THE NIGHT'S CARDS, ONE ALERT PER BOX AT 06:30 ----
+   Dispatch SCINTILLA-20261220-MKT21 (markets session). Alan: "like no matter what, it has to, everything has to come to the notification
+   center on the phone, bud." Each box app gets one alert: "OVERNIGHT · 17 cards · 22:04-06:12", then the headlines newest first, one a line
+   (long-press shows them all); a tap opens that box's own list, where every card is. Rows: phone_note 'morning' (held by phoneFanOut) ->
+   'morning sending' (claimed, notify_claim_morning) -> 'morning roll-up' with phone_sent = devices reached; a failed send goes back to
+   'morning' and the next run (every 15 min, 10:00-12:45 UTC) tries again. Rollback: staging/notify-fast-20261220/ROLLBACK.sql */
+const BOX_HOME = (box: string) => "https://station.scintillahub.ai/notify/b/" + box + "/";
+const ROLL_BODY_MAX = 2400;   // a Web Push message carries about 4 KB once encrypted; the rest is in the tap
+const nyHM = (iso: string) => new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
+const nyDay = (d = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(d);
+function rollupText(rows: (Row & { at: string })[]) {
+  const nw = [...rows].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : b.id - a.id));   // newest first, by the card's own time
+  const oldest = nw[nw.length - 1], newest = nw[0];
+  const title = "OVERNIGHT · " + nw.length + (nw.length === 1 ? " card" : " cards") + " · " + nyHM(oldest.at) + (nw.length > 1 ? "–" + nyHM(newest.at) : "");
+  const lines: string[] = []; let used = 0, left = nw.length;
+  for (const r of nw) {
+    const who = r.ticker ? [r.ticker, pctText(r.pct)].filter(Boolean).join(" ") : "";   // the name and its move, when the card has one
+    const head = String(r.title || "").replace(/\s+/g, " ").trim();
+    let line = nyHM(r.at) + " " + (who && !head.toUpperCase().startsWith(who.toUpperCase()) ? who + " · " : "") + head;
+    if (line.length > 150) line = line.slice(0, 149).replace(/\s+\S*$/, "") + "…";
+    const tail = left > 1 ? 40 : 0;   // room for the "+ N more" line
+    if (used + line.length + 1 + tail > ROLL_BODY_MAX) break;
+    lines.push(line); used += line.length + 1; left--;
+  }
+  if (left > 0) lines.push("+ " + left + " more · tap for the whole list");
+  return { title, body: lines.join("\n") };
+}
+async function morningRollup(dry = false, note = "morning") {
+  if (await rpc("push_quiet_now")) return { quiet: true, sent: 0 };
+  if (!dry && note !== "morning") return { error: "note= is for dry runs only" };
+  const since = new Date(Date.now() - 20 * 3600_000).toISOString();
+  const rows: (Row & { at: string })[] = dry
+    ? ((await pg("notify_stream?select=id,level,kind,ticker,title,body,source,url,pct,key,at,phone_box&phone_note=eq." + encodeURIComponent(note) +
+        "&phone_sent=eq.0&at=gt." + encodeURIComponent(since) + "&order=id.asc&limit=2000")) || [])
+    : ((await rpc("notify_claim_morning", { p_limit: 2000 })) || []);
+  const subs: Sub[] = (await pg("push_subscriptions?select=endpoint,p256dh,auth,device,ua,box")) || [];
+  if (!rows.length) return { held: 0, sent: 0, ...(dry ? { dry } : {}) };
+  const byBox = new Map<string, (Row & { at: string })[]>();
+  for (const r of rows) { const b = r.phone_box || "markets"; if (!byBox.has(b)) byBox.set(b, []); byBox.get(b)!.push(r); }
+  const day = nyDay(), plan: unknown[] = [], errors: string[] = []; let sent = 0, failed = 0;
+  for (const [box, rs] of byBox) {
+    const { title, body } = rollupText(rs);
+    const to = routeFor(subs, box).map((s) => ({ ...s, url: s.box ? BOX_HOME(s.box) : "https://station.scintillahub.ai/notify/" }));
+    if (dry) { plan.push({ box, cards: rs.length, title, body, to: to.map((s) => (s.device || "?") + "/" + (s.box || "all")) }); continue; }
+    const ids = rs.map((r) => r.id).join(",");
+    if (!to.length) {   // no app on any device takes this box: say so on the rows instead of retrying all morning
+      await pg("notify_stream?id=in.(" + ids + ")", { method: "PATCH", body: JSON.stringify({ phone_at: new Date().toISOString(), phone_sent: 0, phone_note: "morning: no app for box " + box }) });
+      plan.push({ box, cards: rs.length, sent: 0, errors: ["no app for this box"] }); continue;
+    }
+    try {
+      const res = await sendOne(to, false, { title, body, url: "https://station.scintillahub.ai/notify/", tag: "overnight-" + box + "-" + day, level: 2, bodyMax: ROLL_BODY_MAX });
+      sent += res.sent; failed += res.failed; errors.push(...res.errors);
+      await pg("notify_stream?id=in.(" + ids + ")", { method: "PATCH", body: JSON.stringify(res.sent > 0
+        ? { phone_at: new Date().toISOString(), phone_sent: res.sent, phone_note: "morning roll-up" }
+        : { phone_note: "morning" }) });   // nothing reached a device: back in the queue for the next run
+      plan.push({ box, cards: rs.length, sent: res.sent, errors: res.errors.slice(0, 2) });
+    } catch (e) {
+      errors.push(String(e).slice(0, 80));
+      await pg("notify_stream?id=in.(" + ids + ")", { method: "PATCH", body: JSON.stringify({ phone_note: "morning" }) }).catch(() => {});
+    }
+  }
+  if (dry) return { dry, note, held: rows.length, boxes: byBox.size, plan };
+  return { held: rows.length, boxes: byBox.size, sent, failed, errors: errors.slice(0, 6), plan };
 }
 
 /* one message to every subscription, with the log row written whatever happens */
@@ -192,6 +264,7 @@ Deno.serve(async (req) => {
   if (!SB || !SERVICE) return J({ error: "function environment incomplete" }, 500);
   try {
     if (mode === "stream") return J(await phoneFanOut(u.searchParams.get("dry") === "1"));
+    if (mode === "morning") return J(await morningRollup(u.searchParams.get("dry") === "1", u.searchParams.get("note") || "morning"));
     if (mode === "lines") {
       /* v15: the phone text of one card, to check what a device got (read-only) */
       const id = Number(u.searchParams.get("id"));
