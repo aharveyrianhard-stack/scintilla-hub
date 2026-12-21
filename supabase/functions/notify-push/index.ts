@@ -15,7 +15,8 @@
 //   POST ?mode=morning&dry=1[&note=night] → v16: that plan (title, body, devices per box) without sending; note=night previews from the cards
 //                                      the old rule left unsent, to see what a morning would have looked like.
 //   v17, 20 Dec 2026 — CRITICAL: a card with critical = true goes at once at any hour, to the phone's CRITICAL app (n-critical, the database
-//                                      picks it once that app is on the phone) or, until then, to its usual box with "CRITICAL · " in front;
+//                                      picks it once that app is on the phone) or, until then, to its usual box with "CRITICAL · " in front
+//                                      (v17.1: not when the headline already starts with CRITICAL);
 //                                      unconfirmed = true starts the text with "Not confirmed yet · ".
 //   v16, 20 Dec 2026 — NOTHING DROPPED AT NIGHT: a level 1-2 card that lands 22:00-06:30 New York time is held (phone_note 'morning'), not
 //                                      dropped ('night'), and reaches Notification Center in that box's 06:30 alert. Level 3 still goes at once.
@@ -83,8 +84,9 @@ function phoneLines(r: Row) {
   /* v15, 28 Nov (Alan: "that summary should be complete in the space that the notification center allows. I click in and then I can see more
      detail."): the headline, then the body's first paragraph in whole sentences within 300 characters; the tap shows the whole card. */
   const title = [who, pctText(r.pct)].filter(Boolean).join(" ") + (r.source ? " · " + r.source : "");
-  /* v17, 20 Dec: CRITICAL says so when it lands in an ordinary box (its own app says it with its icon); an unconfirmed card says so first */
-  return { title: (r.critical && r.phone_box !== "n-critical" ? "CRITICAL · " : "") + title,
+  /* v17, 20 Dec: CRITICAL says so when it lands in an ordinary box (its own app says it with its icon); an unconfirmed card says so first.
+     v17.1, 20 Dec 20:15 (markets session): not when the headline itself already starts with CRITICAL - the word once is enough */
+  return { title: (r.critical && r.phone_box !== "n-critical" && !/^\s*CRITICAL\b/i.test(r.title) ? "CRITICAL · " : "") + title,
            body: (r.unconfirmed ? "Not confirmed yet · " : "") + phoneBody(r.title, r.body) };
 }
 type Sub = { endpoint: string; p256dh: string; auth: string; device: string | null; ua: string | null; box: string | null; url?: string };
