@@ -12,7 +12,14 @@
 //                         they make one card, the English copy when there is one, and a copy seen in an earlier minute is not carded again.
 //   NO COMPANY = FILLER   the 2 Nov rule now holds whichever FMP list a wire release comes from: it only checked the press list, so 441 wire
 //                         releases naming none of our companies were carded in the week to 20 Dec (378 reached the phone: market-size forecasts, ...).
-const SB = Deno.env.get("SUPABASE_URL") || "", SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+//   ONE STORY, ONE CARD   (20 Dec, also from the markets session) a card about a tracked company is skipped when the headline watch ("Headlines")
+//                         or news-scout itself already carded that company with the same story in the last 12 h: 64 of 406 such cards in
+//                         14-20 Dec (40 after a Headlines card, 24 after our own card from another outlet). The rule lives in story.ts, generated
+//                         from the headline watch's own code so both producers judge "same story" alike; parity.ts checks they agree.
+//                         Other producers' cards are not counted on purpose: an X post or a lane's ring is often unconfirmed, and a desk
+//                         reporting it is news. If the read of recent cards fails, every card is sent.
+import { cardOf, sameAs, STORY_H, type StoryCard } from "./story.ts";
+const SB =Deno.env.get("SUPABASE_URL") || "", SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const H = { apikey: SERVICE, Authorization: "Bearer " + SERVICE, "content-type": "application/json" };
 const J = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 const FMP = "https://financialmodelingprep.com/stable/";
@@ -95,9 +102,28 @@ Deno.serve(async (req) => {
     if (!out.length) return J({ counts, new: 0 });
     const all = [...new Set(out.flatMap((o) => [String(o.key), ...(o.alt as string[])]))], seen = new Set<string>();
     for (let i = 0; i < all.length; i += 80) { const have = await pg("notify_stream?select=key&key=in.(" + all.slice(i, i + 80).map((k) => encodeURIComponent(k)).join(",") + ")"); for (const r of have || []) seen.add(r.key); }   // in pieces: the address stays short
-    const fresh = out.filter((o) => !seen.has(String(o.key)) && !(o.alt as string[]).some((k) => seen.has(k))).sort((a, b) => String(a.event_at).localeCompare(String(b.event_at)));
+    let fresh = out.filter((o) => !seen.has(String(o.key)) && !(o.alt as string[]).some((k) => seen.has(k))).sort((a, b) => String(a.event_at).localeCompare(String(b.event_at)));
     for (const o of fresh) delete o.alt;   // not a column
     if (!fresh.length) return J({ counts, new: 0 });
+    // one story, one card: not again when Headlines or news-scout carded this company's story in the last 12 h (story.ts)
+    let same = 0; const skipped: unknown[] = [];
+    const cand = fresh.map((o) => cardOf({ title: o.title, ticker: o.ticker, source: "" }));
+    if (cand.some(Boolean)) {
+      let mem: StoryCard[] = [];
+      try {
+        const since12 = new Date(Date.now() - STORY_H * 3600000).toISOString();
+        const rows = await pg("notify_stream?select=id,ticker,title,source&at=gte." + encodeURIComponent(since12) + "&or=" + encodeURIComponent("(source.eq.Headlines,key.like.news|*)") + "&order=at.desc&limit=3000");
+        for (const r of rows || []) { const c = cardOf(r); if (c) mem.push(c); }
+      } catch (_) { mem = []; }   // a failed read never holds a card back
+      const keep: typeof fresh = [];
+      fresh.forEach((o, i) => {
+        const c = cand[i], d = c ? sameAs(c.syms, c.title, mem) : null;
+        if (d) { same++; skipped.push({ title: o.title, like: d.title, from: d.source, id: d.id }); return; }
+        keep.push(o); if (c) mem.push({ ...c, source: String(o.source) });   // a story in this same batch counts too
+      });
+      fresh = keep;
+    }
+    if (!fresh.length) return J({ counts, new: 0, same, skipped });
     // one phone ping per name per ten minutes
     const since = new Date(Date.now() - THROTTLE_MIN * 60000).toISOString();
     const recent = await pg("notify_stream?select=ticker&level=gte.2&ticker=not.is.null&at=gte." + encodeURIComponent(since)); const busy = new Set<string>(); for (const r of recent || []) for (const x of String(r.ticker).split(" · ")) busy.add(x);
@@ -105,9 +131,9 @@ Deno.serve(async (req) => {
     // the day's move on the first name, from the same paid feed
     const syms = [...new Set(fresh.map((o) => String(o.ticker || "").split(" · ")[0]).filter(Boolean))].slice(0, 60);
     if (syms.length) { try { const q = await (await fetch(FMP + "batch-quote?symbols=" + encodeURIComponent(syms.join(",")) + "&apikey=" + encodeURIComponent(C.FMP_KEY), { signal: AbortSignal.timeout(8000) })).json(); const pct = new Map((Array.isArray(q) ? q : []).map((r: { symbol: string; changePercentage: number }) => [r.symbol, r.changePercentage])); for (const o of fresh) { const v = pct.get(String(o.ticker || "").split(" · ")[0]); if (typeof v === "number" && Number.isFinite(v)) o.pct = Math.round(v * 100) / 100; } } catch (_) { /* a card without its percent is still a card */ } }
-    if (dry) return J({ counts, dry: true, fresh });
+    if (dry) return J({ counts, dry: true, same, skipped, fresh });
     for (const o of fresh) if (!("pct" in o)) o.pct = null;
     const ins = await pg("notify_stream?on_conflict=key", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(fresh) });
-    return J({ counts, new: Array.isArray(ins) ? ins.length : 0, level2: fresh.filter((o) => o.level === 2).length });
+    return J({ counts, new: Array.isArray(ins) ? ins.length : 0, level2: fresh.filter((o) => o.level === 2).length, same, skipped });
   } catch (e) { return J({ error: String(e).slice(0, 400) }, 500); }
 });
