@@ -25,6 +25,9 @@ SKIP_KINDS = {"ops", "system", "urth", "home", "lights", "blinds", "video", "rea
 # our own jobs' notes ("Report refresh had a problem", price watches, saved posts, digests) are never news; the Monitor's Situation cards are
 SKIP_SOURCES = re.compile(r"^(ai judge|youtube|your push|stuck job|this mac|scintilla|research|report|saved post|texas power)\b", re.I)
 RESEARCH_OK = re.compile(r"^(situation|x event watch)\b", re.I)
+# a recap is never news: the events in it were judged when they landed (20 Dec: "SAUDI ARABIA S3 · overnight: Jeddah gas site strike unverified",
+# 11 h after the strike, was marked again and the same-incident question missed it)
+RECAP = re.compile(r"\b(overnight|recap|roundup|round-up|wrap|week in review|morning brief|evening brief|digest|summary)\s*:", re.I)
 
 SYSTEM = (
     "You screen market headlines for a professional US stock trader. Mark a headline CRITICAL only when it reports a NEW, sudden event, already "
@@ -96,6 +99,7 @@ def judge_one(model, tok, generate, r):
 def wanted(r):
     kind = str(r.get("kind") or ""); src = str(r.get("source") or "").split(" · ")[0].strip()
     if r.get("critical") or kind in SKIP_KINDS or SKIP_SOURCES.search(src) or str(r.get("key") or "").startswith("critical-ai|"): return False
+    if RECAP.search(str(r.get("title") or "")): return False
     return kind != "research" or bool(RESEARCH_OK.search(src))
 
 SAME_SYS = ("You compare news headlines. Say whether the NEW headline reports the same incident as one of the EARLIER headlines: the same attack, at the "
