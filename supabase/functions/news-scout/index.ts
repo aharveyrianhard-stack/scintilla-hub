@@ -7,6 +7,11 @@
 //   THROTTLE       one phone ping per name per ten minutes; the next ones on that name stay in the Mac stream.
 // MEASURED over 25 Oct - 1 Nov from public.news (fmp feed, one row per headline): 112 desk + 75 wire a day across the universe, 67 + 25 of them on his names; lawyers 45, mills 589 a day.
 // One FMP call per source per minute (the plan allows 3,000 a minute). Rows are copies of headlines; nothing writes to public.news.
+// 20 Dec 2026 (markets session found it: one LEPAS release reached the phone as 8 cards, one per language):
+//   ONE CARD PER RELEASE  a wire's language copies share one release number (GlobeNewswire .../3424846/0/de/..., Business Wire .../news/home/<n>/fr/...);
+//                         they make one card, the English copy when there is one, and a copy seen in an earlier minute is not carded again.
+//   NO COMPANY = FILLER   the 2 Nov rule now holds whichever FMP list a wire release comes from: it only checked the press list, so 441 wire
+//                         releases naming none of our companies were carded in the week to 20 Dec (378 reached the phone: market-size forecasts, ...).
 const SB = Deno.env.get("SUPABASE_URL") || "", SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const H = { apikey: SERVICE, Authorization: "Bearer " + SERVICE, "content-type": "application/json" };
 const J = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
@@ -20,11 +25,16 @@ const VIDEO_DESKS = /bloomberg|cnbc|yahoo finance/i;
 // Alan, 1 Nov: "why do I have to sign into Wall Street Journal? I don't have Wall Street Journal." FMP gives the headline and a short summary, not the article. These sites wall it, so the card opens that summary.
 export const WALLED = new Set(["wsj.com", "barrons.com", "marketwatch.com", "ft.com", "bloomberg.com", "nytimes.com", "theinformation.com", "investors.com", "businessinsider.com"]);
 const READ_PAGE = "https://station.scintillahub.ai/notify/read.html";
-export const LAWYERS = /(class action|lead plaintiff|securities (fraud|litigation|investigation|class)|shareholder (alert|investigation|rights|class)|investor (alert|deadline|notice)|investors? (have|has|face|should|are encouraged|who (lost|suffered|purchased|bought))|law (firm|offices)|\bLLP\b|encourages? .{0,80}(investors|shareholders)|on behalf of (investors|shareholders)|fraud investigation|deadline (alert|reminder)|\b(rosen|pomerantz|levi & korsinsky|faruqi|bragar|hagens berman|schall|kessler topaz|robbins geller|bernstein liebhard|gross law|glancy|howard g\. smith|kirby mcinerney|sbs law|bronstein|portnoy|block & leviton|holzer|johnson fistel|berger montague|edelson|kaskela|halper sadeh|ademi|monteverde)\b)/i;
+export const LAWYERS = /(class action|lead plaintiff|securities (fraud|litigation|investigation|class)|shareholder (alert|investigation|rights|class)|investor (alert|deadline|notice)|investors? (have|has|face|should|are encouraged|who (lost|suffered|purchased|bought))|law (firm|offices)|\bLLP\b|encourages? .{0,80}(investors|shareholders)|on behalf of (investors|shareholders)|fraud investigation|deadline (alert|reminder)|investigation notice|\b(kaplan fox|suewallst|rosen|pomerantz|levi & korsinsky|faruqi|bragar|hagens berman|schall|kessler topaz|robbins geller|bernstein liebhard|gross law|glancy|howard g\. smith|kirby mcinerney|sbs law|bronstein|portnoy|block & leviton|holzer|johnson fistel|berger montague|edelson|kaskela|halper sadeh|ademi|monteverde)\b)/i;
 export const BIG_MACRO = /\b(Fed|FOMC|Powell|Warsh|Hassett|CPI|PCE|payrolls?|jobs report|GDP|tariffs?|Treasury yields?|OPEC|Hormuz|recession|rate (cut|hike)s?|inflation)\b/;
 // a column, not news: it stays in the Mac stream and does not ping the phone. Alan's first real phone ping was "Stock of the Day: Is Palantir Breaking Support?"
 export const COLUMN = /(\?\s*$|^stock of the day|^top wall street analysts|^\d+ (stocks?|reasons|things)|^(should|could|what to|here's|here is|why you)\b)/i;
 export const normTitle = (t: string) => String(t || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+// 20 Dec: the wire's own release number and the copy's language, from its address
+export function release(url: string) {
+  const g = /globenewswire\.com\/news-release\/\d{4}\/\d{2}\/\d{2}\/(\d+)\/\d+\/([a-z]{2}(?:-[a-z]+)?)\//i.exec(url), b = g ? null : /businesswire\.com\/news\/home\/(\d+)\/([a-z]{2}(?:-[a-z]+)?)\//i.exec(url);
+  const m = g || b; return m ? { id: (g ? "gnw-" : "bw-") + m[1], lang: m[2].toLowerCase() } : null;
+}
 export function classOf(a: { site?: string; publisher?: string; title?: string }) {
   const site = String(a.site || "").toLowerCase().replace(/^www\./, "");
   if (!a.title || LAWYERS.test(a.title)) return null;
@@ -51,7 +61,7 @@ Deno.serve(async (req) => {
     if (!C.FMP_KEY || C.fmp_enabled !== "1") return J({ skipped: "fmp off" });
     const [fol, uni] = await Promise.all([rpc("push_followed"), pg("fmp_full_universe?select=ticker")]);
     const followed = new Set((fol || []).map((r: { ticker: string }) => r.ticker)), universe = new Set((uni || []).map((r: { ticker: string }) => r.ticker));
-    const counts: Record<string, unknown> = {}; const groups = new Map<string, { source: string; title: string; url: string; site: string; text: string; t: number; cls: string; lane: string; tickers: Set<string> }>();
+    const counts: Record<string, unknown> = {}; const groups = new Map<string, { source: string; title: string; url: string; site: string; text: string; t: number; cls: string; lane: string; tickers: Set<string>; lang: string; rel: string; titles: Set<string> }>();
     await Promise.all(SOURCES.map(async ([lane, path]) => {
       const r = await fetch(FMP + path + "&apikey=" + encodeURIComponent(C.FMP_KEY), { signal: AbortSignal.timeout(12000) });
       if (!r.ok) { counts[lane] = "http " + r.status; return; }
@@ -59,8 +69,10 @@ Deno.serve(async (req) => {
       for (const a of Array.isArray(rows) ? rows : []) {
         const cls = classOf(a); if (!cls) continue;
         const t = fmpEpoch(a.publishedDate); if (!t || t > now + 300 || now - t > MAX_AGE_S) continue;
-        const nt = normTitle(a.title); let g = groups.get(nt);
-        if (!g) { g = { source: a.publisher || a.site || "", title: String(a.title), url: a.url || "", site: String(a.site || "").toLowerCase().replace(/^www\./, ""), text: String(a.text || ""), t, cls, lane, tickers: new Set() }; groups.set(nt, g); kept++; }
+        const nt = normTitle(a.title), rel = release(String(a.url || "")), gk = rel ? "rel|" + rel.id : nt; let g = groups.get(gk);
+        if (!g) { g = { source: a.publisher || a.site || "", title: String(a.title), url: a.url || "", site: String(a.site || "").toLowerCase().replace(/^www\./, ""), text: String(a.text || ""), t, cls, lane, tickers: new Set(), lang: rel ? rel.lang : "", rel: rel ? rel.id : "", titles: new Set() }; groups.set(gk, g); kept++; }
+        else if (rel && rel.lang === "en" && g.lang !== "en") { g.title = String(a.title); g.url = a.url || ""; g.text = String(a.text || ""); g.source = a.publisher || a.site || ""; g.lang = "en"; }   // the English copy wins
+        if (rel && nt.length >= 16) g.titles.add(nt);   // each copy's title as the old cards keyed it (short ones, e.g. a Korean title that keeps only 'nev', could match another card)
         if (a.symbol) g.tickers.add(String(a.symbol));
       }
       counts[lane] = { read: Array.isArray(rows) ? rows.length : 0, kept };
@@ -74,14 +86,17 @@ Deno.serve(async (req) => {
       else if (!g.tickers.size) level = BIG_MACRO.test(g.title) ? 2 : 1;
       if (level === 2 && COLUMN.test(g.title)) level = 1;
       if (!level) continue;
-      if (g.lane === "press" && !g.tickers.size) continue;   // 2 Nov: a press release naming none of our companies is filler ("Crédit Agricole Brie Picardie : déclaration hebdomadaire"). Alan: "I don't want spam and filler"
+      if ((g.lane === "press" || g.cls === "wire") && !g.tickers.size) continue;   // 20 Dec: whichever list it came from   // 2 Nov: a press release naming none of our companies is filler ("Crédit Agricole Brie Picardie : déclaration hebdomadaire"). Alan: "I don't want spam and filler"
       const shown = (mine.length ? mine : known).slice(0, 3);
-      const key = "news|" + (await sha(nt)), walled = WALLED.has(g.site) && !!g.text;
-      out.push({ key, summary: g.text.slice(0, 700) || null, source_url: g.url || null, level, kind: g.lane === "market" ? "macro" : g.cls === "wire" || g.lane === "press" ? "press" : "news", ticker: shown.join(" · ") || null, title: g.title.slice(0, 300), source: String(g.source).slice(0, 60), url: walled ? READ_PAGE + "?k=" + encodeURIComponent(key) : g.url, event_at: new Date(g.t * 1000).toISOString() });
+      const key = "news|" + (await sha(g.rel ? "rel|" + g.rel : nt)), walled = WALLED.has(g.site) && !!g.text;
+      const alt: string[] = []; for (const x of g.titles) alt.push("news|" + (await sha(x)));   // the keys its copies had before 20 Dec
+      out.push({ key, summary: g.text.slice(0, 700) || null, source_url: g.url || null, level, kind: g.lane === "market" ? "macro" : g.cls === "wire" || g.lane === "press" ? "press" : "news", ticker: shown.join(" · ") || null, title: g.title.slice(0, 300), source: String(g.source).slice(0, 60), url: walled ? READ_PAGE + "?k=" + encodeURIComponent(key) : g.url, event_at: new Date(g.t * 1000).toISOString(), alt });
     }
     if (!out.length) return J({ counts, new: 0 });
-    const have = await pg("notify_stream?select=key&key=in.(" + out.map((o) => encodeURIComponent(String(o.key))).join(",") + ")"); const seen = new Set((have || []).map((r: { key: string }) => r.key));
-    const fresh = out.filter((o) => !seen.has(o.key)).sort((a, b) => String(a.event_at).localeCompare(String(b.event_at)));
+    const all = [...new Set(out.flatMap((o) => [String(o.key), ...(o.alt as string[])]))], seen = new Set<string>();
+    for (let i = 0; i < all.length; i += 80) { const have = await pg("notify_stream?select=key&key=in.(" + all.slice(i, i + 80).map((k) => encodeURIComponent(k)).join(",") + ")"); for (const r of have || []) seen.add(r.key); }   // in pieces: the address stays short
+    const fresh = out.filter((o) => !seen.has(String(o.key)) && !(o.alt as string[]).some((k) => seen.has(k))).sort((a, b) => String(a.event_at).localeCompare(String(b.event_at)));
+    for (const o of fresh) delete o.alt;   // not a column
     if (!fresh.length) return J({ counts, new: 0 });
     // one phone ping per name per ten minutes
     const since = new Date(Date.now() - THROTTLE_MIN * 60000).toISOString();
