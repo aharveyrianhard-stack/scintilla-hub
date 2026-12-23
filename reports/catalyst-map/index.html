@@ -60,6 +60,7 @@ section.panel{background:var(--panel);border-radius:6px;padding:16px 16px 14px;m
 .plate .v{font-weight:600;color:var(--ink);font-size:var(--fs2,12px)}
 .plate .s{font-weight:500;color:var(--ink2);font-size:11px}
 .plate [hidden]{display:none!important}
+.plate .v.up{color:var(--bull)} .plate .v.down{color:var(--bear)}
 .tile.n0 .plate{display:none}
 .tile.n1 .v,.tile.n1 .s,.tile.n2 .s{display:none}
 .side{scroll-margin-top:64px;min-height:0;overflow-y:auto;background:var(--tile);border-radius:6px;box-shadow:inset 0 0 0 1px var(--line);padding:14px 14px 12px;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
@@ -173,6 +174,39 @@ details.sc-pagespecs>summary{cursor:pointer;font-family:var(--mono);font-size:11
 .err{padding:40px 10px;text-align:center;font-family:var(--mono);font-size:12px;color:var(--ink3)}
 #tip{position:fixed;z-index:50;left:0;top:0;pointer-events:none;max-width:340px;background:#121A26;color:var(--ink);font-family:var(--mono);font-size:11.5px;line-height:1.5;padding:8px 10px;border-radius:4px;box-shadow:0 0 0 1px rgba(0,212,255,.35),0 8px 24px rgba(0,0,0,.5);white-space:pre-line;opacity:0;transition:opacity .08s}
 #tip.on{opacity:1}
+/* 01 · The eight issues: who each one hits hardest and who holds up best, readable without a tap. */
+.bgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:4px}
+.icard{background:var(--tile);border-radius:5px;padding:10px 10px 8px;box-shadow:inset 0 0 0 1px var(--line);min-width:0}
+.ihead{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 10px;align-items:baseline;width:100%;text-align:left;background:none;border:0;padding:2px 2px 7px;cursor:pointer;border-bottom:1px solid var(--line)}
+.ihead .iodds{font-size:20px;grid-row:span 2}
+.ihead:hover .inm{color:var(--crk)}
+.inm{font-weight:650;font-size:14px;line-height:1.3;text-wrap:balance}
+.inm .ish{display:none}
+.iwin{font-family:var(--mono);font-size:11px;color:var(--ink3);line-height:1.4}
+.ik{font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--ink3);margin:8px 2px 2px}
+.brow{display:grid;grid-template-columns:50px minmax(0,1fr) 90px 54px;gap:0 8px;align-items:center;width:100%;text-align:left;background:none;border:0;padding:3px 2px;border-radius:3px;cursor:pointer}
+.brow:hover{background:rgba(0,212,255,.06)}
+.brow .tk{font-family:var(--mono);font-weight:700;font-size:12.5px;white-space:nowrap}
+.brow .bn{font-size:12.5px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brow .val{font-family:var(--mono);font-size:12.5px;font-weight:600;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.icard .note{margin-top:6px}
+@media (max-width:1399px){
+ .brow{grid-template-columns:50px minmax(0,1fr) 54px}
+ .brow .bar{display:none}
+}
+@media (max-width:1100px){
+ .bgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .brow{grid-template-columns:50px minmax(0,1fr) 56px 54px}
+ .brow .bar{display:block}
+}
+@media (max-width:640px){
+ .brow{grid-template-columns:minmax(0,1fr) auto}
+ .brow .bn,.brow .bar{display:none}
+ .inm{font-size:13px}
+ .inm .ifull,.iwin{display:none}
+ .inm .ish{display:inline}
+ .ihead .iodds{font-size:17px}
+}
 @media (max-width:1100px){
  .mapgrid{grid-template-columns:minmax(0,1fr);height:auto}
  .treebox{height:min(600px,74vh)}
@@ -203,9 +237,14 @@ details.sc-pagespecs>summary{cursor:pointer;font-family:var(--mono);font-size:11
  <h1>Who each issue hits, and how hard</h1>
  <div class="stamp" id="stamp">Loading the map …</div>
 </section>
+<section class="panel" id="board">
+ <div class="maphead"><span class="sec-k">01 · The eight issues</span><span class="msub" id="bsub"></span></div>
+ <div class="bgrid" id="boardrows"></div>
+ <div class="legend" id="blegend"></div>
+</section>
 <nav class="lens" id="lens" aria-label="Colour the map by"></nav>
 <section class="panel" id="mappanel">
- <div class="maphead"><span class="sec-k" id="mapk">01 · Today</span><span class="msub" id="msub"></span>
+ <div class="maphead"><span class="sec-k" id="mapk">02 · All eight issues</span><span class="msub" id="msub"></span>
   <span class="views" role="group" aria-label="View"><button data-view="flat" class="on">Flat</button><button data-view="tilt">Tilt</button></span></div>
  <div class="mapgrid">
   <div class="treebox"><div class="tree" id="tree"></div></div>
@@ -214,14 +253,14 @@ details.sc-pagespecs>summary{cursor:pointer;font-family:var(--mono);font-size:11
  <div class="legend" id="legend"></div>
 </section>
 <section class="panel" id="risk">
- <div class="maphead"><span class="sec-k">02 · Most at risk right now</span><span class="msub">odds × past hit, added up · its biggest part · today</span></div>
+ <div class="maphead"><span class="sec-k">03 · Most at risk right now</span><span class="msub">odds × past hit, added up · its biggest part · today</span></div>
  <div class="rgrid" id="riskrows"></div>
 </section>
 <div class="grid2">
- <section class="panel" id="mix"><div class="sec-k">03 · How the issues mix</div><div id="mixrows"></div></section>
- <section class="panel" id="dates"><div class="sec-k">04 · Dates that test it</div><div id="daterows"></div></section>
+ <section class="panel" id="mix"><div class="sec-k">04 · How the issues mix</div><div id="mixrows"></div></section>
+ <section class="panel" id="dates"><div class="sec-k">05 · Dates that test it</div><div id="daterows"></div></section>
 </div>
-<section class="panel" id="more"><details class="more"><summary class="sec-k" id="morek">05 · Our notes also name</summary><div class="mgrid" id="morerows"></div></details></section>
+<section class="panel" id="more"><details class="more"><summary class="sec-k" id="morek">06 · Our notes also name</summary><div class="mgrid" id="morerows"></div></details></section>
 <details class="sc-pagespecs" id="specs"><summary>Page specs</summary><div class="specs" id="specbody"></div></details>
 <div class="foot" id="foot"></div>
 </div>
@@ -258,7 +297,7 @@ const Q = {};
 let Q_AT = 0, Q_STATE = "wait", Q_BUSY = false, OFF_AT = 0, OFF_BUSY = false;
 const REG = {}, REG_TRY = {};      /* the day's regular-session close per name, for the after-hours view */
 let REG_AT = 0, REG_BUSY = false, CUR = { sd: "", ph: "reg" };
-const S = { lens: "today", co: null, view: "flat" };
+const S = { lens: "all", co: null, view: "flat" };
 let TILES = {};
 
 const $ = (s) => document.querySelector(s);
@@ -363,17 +402,25 @@ function isDim(t) {
 }
 function noDay(t, id) { const co = IDX.co[t]; return !!(co && (co.no_past_day || []).includes(id)); }
 function judgment(t, id) { const co = IDX.co[t]; return co ? (co.judgments || []).find((j) => j && j.catalyst === id) || null : null; }
-/* Third line of a tile: the first of these that fits. */
+/* A short company name for tiles and lists: no bracket, and a fund's name without its own ticker ("SMH chip fund" -> "Chip fund"). */
+function shortName(t) {
+  const co = IDX.co[t]; let n = String((co && co.name) || "").replace(/\s*\([^)]*\)/g, "").trim();
+  if (n.toUpperCase().indexOf(t + " ") === 0) n = n.slice(t.length + 1);
+  return n ? n.charAt(0).toUpperCase() + n.slice(1) : t;
+}
+/* Third line of a tile: the first of these that fits. The map is about risk, so it names the company, never a price;
+   only Today's move after the close shows the after-hours move ("AH"), so it is not mistaken for the day's. */
 function subLine(t) {
+  const nm = shortName(t);
   if (S.lens === "today") {
     const d = dayOf(t);
-    if (d && d.ph === "post" && Math.abs(d.ah) >= 0.05) return [px(d.p) + " · AH " + pct(d.ah), px(d.p)];
-    return [px(d ? d.p : livePrice(t))];
+    if (d && d.ph === "post" && Math.abs(d.ah) >= 0.05) return ["AH " + pct(d.ah), nm];
+    return [nm];
   }
-  if (S.lens === "all") return [px(livePrice(t))];
+  if (S.lens === "all") return [nm];
   const e = (IDX.edge[S.lens] || {})[t];
-  if (!e) return [judgment(t, S.lens) ? "two-sided call" : noDay(t, S.lens) ? "no past day" : ""];
-  return [num(e.landing) != null ? "lands " + px(e.landing) : ""];
+  if (!e) return [judgment(t, S.lens) ? "two-sided call" : noDay(t, S.lens) ? "no past day" : nm];
+  return [nm];
 }
 function fromHere(level, t) {
   const p = livePrice(t); level = num(level);
@@ -512,6 +559,7 @@ function paint() {
     const r = v == null ? 0 : Math.min(1, Math.abs(v) / SCALE);
     T.el.style.setProperty("--z", (3 + Math.pow(r, 0.7) * 44).toFixed(1));
     T.v.textContent = pct(v);
+    T.v.className = "v" + (v == null ? "" : v >= 0 ? " up" : " down");
     const subs = subLine(c.ticker).filter(Boolean);
     const fit = subs.find((x) => x.length * 11 * CW + PADW <= T.w) || "";
     T.s.textContent = fit || subs[0] || "";
@@ -574,18 +622,53 @@ function priceLine(t) {
   return '<div class="cprice"><b>' + px(l.close) + '</b><span class="' + upDn(l.move) + '">' + pct(l.move, 2) + '</span><span>' + dstr(l.date) + ' close · no live price</span></div>';
 }
 
+/* ---------- 01 · the eight issues board ---------- */
+const HARD_N = 5, BEST_N = 3;
+function issueBasis(c) {
+  if (c.kind === "judgment") return "our judgment by group";
+  const ns = Object.values(IDX.edge[c.id] || {}).filter((e) => e.basis === "measured" && num(e.n)).map((e) => num(e.n));
+  const n = ns.length ? Math.max.apply(null, ns) : (c.past_days || []).length;
+  return n ? "median of " + n + " past day" + (n === 1 ? "" : "s") : "";
+}
+function renderBoard() {
+  const mags = [];
+  const cards = IDX.order.map((c) => {
+    const E = IDX.edge[c.id] || {};
+    const es = M.companies.map((co) => E[co.ticker]).filter((e) => e && num(e.hit) != null);
+    const ranked = es.filter((e) => !thin(e.ticker) && e.basis !== "group" && e.basis !== "all").sort((a, b) => a.hit - b.hit);
+    const out = es.filter((e) => ranked.indexOf(e) < 0);
+    ranked.forEach((e) => mags.push(Math.abs(e.hit)));
+    return { c, ranked, out };
+  });
+  const mx = Math.max.apply(null, mags.concat([0.1]));       /* one scale for all eight cards: a short bar = that issue barely moves it */
+  const row = (e, cid) => '<button class="brow" data-co="' + esc(e.ticker) + '" data-bl="' + esc(cid) + '" title="' + esc(((IDX.co[e.ticker] || {}).name || e.ticker) + basisWord(e)) + '"><b class="tk">' + esc(e.ticker) + '</b><span class="bn">' + esc(shortName(e.ticker)) + '</span>' +
+    bar(e.hit, mx) + '<span class="val ' + upDn(e.hit) + '">' + pct(e.hit) + '</span></button>';
+  $("#boardrows").innerHTML = cards.map(({ c, ranked, out }) => {
+    const few = ranked.length <= HARD_N + BEST_N;
+    const hard = few ? ranked : ranked.slice(0, HARD_N), best = few ? [] : ranked.slice(-BEST_N).reverse();
+    let h = '<div class="icard"><button class="ihead" data-lens="' + esc(c.id) + '" data-go="1" title="Show it on the map"><span class="iodds num">' + odds(c.odds && c.odds.p) + '</span>' +
+      '<span class="inm"><span class="ifull">' + esc(c.name) + '</span><span class="ish">' + esc(c.short) + '</span></span><span class="iwin">' + esc(issueBasis(c)) + '</span></button>';
+    h += '<div class="ik">' + (few ? "Who it hits" : "Hit hardest") + '</div>' + hard.map((e) => row(e, c.id)).join("");
+    if (best.length) h += '<div class="ik">Holds up best</div>' + best.map((e) => row(e, c.id)).join("");
+    if (out.length) h += '<span class="note">Not ranked: ' + out.map((e) => esc(e.ticker) + (thin(e.ticker) ? " (thin data)" : " (borrowed)")).join(", ") + '</span>';
+    return h + '</div>';
+  }).join("");
+  const w = M.window || {};
+  $("#bsub").textContent = "odds by " + dstr(w.to, true) + " · each number = the median move on that issue’s past days";
+  $("#blegend").innerHTML = '<span><i class="sw d"></i>red = it fell on those days</span><span><i class="sw u"></i>green = it rose</span>' +
+    '<span>bars on one scale for all eight</span><span>tap an issue for the map, a name for its card</span>';
+}
+
 /* ---------- side panel ---------- */
 function startCard() {
-  let h = '<div class="sec-k">The eight issues</div><div class="ilist">';
-  for (const c of IDX.order) {
-    const E = IDX.edge[c.id] || {};
-    const top = Object.values(E).filter((e) => num(e.hit) != null && !thin(e.ticker)).sort((a, b) => a.hit - b.hit).slice(0, 3);
-    h += '<button class="irow" data-lens="' + esc(c.id) + '"><span class="iodds">' + odds(c.odds && c.odds.p) + '</span><span class="iname">' + esc(c.name) + '</span><span class="itop">' + top.map((e) => esc(e.ticker) + " " + pct(e.hit)).join(" · ") + '</span></button>';
-  }
-  h += '</div>';
-  const rk = (M.risk || []).slice().sort((a, b) => a.rank - b.rank).slice(0, 6);
+  let h = '<div class="sec-k">All eight issues, added up</div><p class="ptext">Each tile: the odds of each issue × how hard it hit that name on past days, added up over the eight. Bigger and redder = more at risk. Pick one issue above the map to colour it by that issue alone, or tap a name for every issue on it.</p>';
+  const rk = (M.risk || []).slice().sort((a, b) => a.rank - b.rank).slice(0, 10);
   const mx = Math.max.apply(null, rk.map((r) => num(r.down) || 0).concat([0.1]));
-  h += blk("Most at risk right now", rk.map((r) => '<button class="hrow" data-co="' + esc(r.ticker) + '"><b class="tk">' + esc(r.ticker) + '</b>' + bar(-(num(r.down) || 0), mx) + '<span class="val">' + pct(-(num(r.down) || 0)) + '</span></button>').join(""));
+  h += blk("Most at risk right now", rk.map((r) => {
+    const top = (r.parts || [])[0];
+    return '<button class="hrow" data-co="' + esc(r.ticker) + '"><b class="tk">' + esc(r.ticker) + '</b>' + bar(-(num(r.down) || 0), mx) + '<span class="val down">' + pct(-(num(r.down) || 0)) + '</span>' +
+      '<span class="sub">' + esc(shortName(r.ticker)) + (top ? ' · biggest: ' + esc((IDX.cat[top.catalyst] || {}).short || top.catalyst) + ' ' + odds(top.odds) + ' × ' + pct(top.hit) : '') + (thin(r.ticker) ? ' · thin data' : '') + '</span></button>';
+  }).join(""));
   return h;
 }
 function judgRow(who, j) {
@@ -668,7 +751,7 @@ function levelRows(co, t) {
 function coCard(t) {
   const co = IDX.co[t], r = IDX.risk[t];
   let h = '<div class="cohead"><div class="sec-k">' + esc(co.group || "") + '</div><button class="xbtn" data-x="1" aria-label="Close">×</button></div>';
-  h += '<h2>' + esc(co.name || t) + '<span class="ctk">' + esc(t) + '</span></h2>' + priceLine(t);
+  h += '<h2>' + esc(co.name || t) + '<span class="ctk">' + esc(t) + '</span></h2>';
   if (co.thin && co.thin.note) h += '<span class="note">Thin data · ' + esc(co.thin.note) + '</span>';
   const rows = M.catalysts.map((c) => ({ c, e: (IDX.edge[c.id] || {})[t] })).filter((x) => x.e && num(x.e.hit) != null)
     .map((x) => Object.assign(x, { w: (num(x.c.odds && x.c.odds.p) || 0) * num(x.e.hit) })).sort((a, b) => a.w - b.w);
@@ -681,7 +764,6 @@ function coCard(t) {
     const nd = (co.no_past_day || []).filter((id) => IDX.cat[id] && !judgment(t, id));
     return nd.length ? '<span class="note">No past day since it listed: ' + nd.map((id) => esc(IDX.cat[id].short)).join(", ") + '.</span>' : '';
   })());
-  h += blk("Our lines", levelRows(co, t) + (co.levels_src_note ? '<span class="note">' + esc(co.levels_src_note) + '</span>' : ''));
   if (r) {
     h += blk("Risk now · rank " + r.rank + " of " + (M.risk || []).length, '<div class="big"><b class="down">' + pct(-(num(r.down) || 0)) + '</b>' + ((num(r.up) || 0) > 0 ? '<b class="up">' + pct(r.up) + '</b>' : '') + 'odds × past hit, added up</div>' +
       (r.parts || []).slice(0, 4).map((p) => '<div class="part"><span>' + esc((IDX.cat[p.catalyst] || {}).short || p.catalyst) + '</span><span class="num">' + odds(p.odds) + ' × ' + pct(p.hit) + ' = ' + pct(p.weighted) + '</span></div>').join(""));
@@ -692,6 +774,8 @@ function coCard(t) {
   const bk = Object.keys(b).filter((k) => b[k] && num(b[k].raw) != null);
   if (!bk.length && co.betas_note) h += blk("How it moves with", '<span class="note">' + esc(co.betas_note) + '</span>');
   if (bk.length) h += blk("How it moves with", bk.map((k) => '<div class="bt"><span>' + esc(b[k].unit || k) + '</span><span class="num">' + pct(b[k].raw, 2) + '<span class="note">beyond the market ' + pct(b[k].beyond_market, 2) + '</span></span></div>').join(""));
+  h += blk("Price", priceLine(t));
+  h += blk("Our lines", levelRows(co, t) + (co.levels_src_note ? '<span class="note">' + esc(co.levels_src_note) + '</span>' : ''));
   const cn = M.brain && M.brain.company_notes && M.brain.company_notes[t];
   if (cn) h += blk("Our notes", noteHTML(Object.assign({}, cn, { name: "" })));
   if (co.listed_from) h += '<span class="note">Listed from ' + dstr(co.listed_from, true) + ': fewer past days to measure.</span>';
@@ -706,32 +790,32 @@ function renderSide(reset) {
 
 /* ---------- head, lens, legend, stamp ---------- */
 function renderLens() {
-  let h = '<button data-lens="today"' + (S.lens === "today" ? ' class="on"' : '') + '>Today</button>' +
-          '<button data-lens="all"' + (S.lens === "all" ? ' class="on"' : '') + '>All issues</button><span class="sep"></span>';
+  let h = '<button data-lens="all"' + (S.lens === "all" ? ' class="on"' : '') + '>All issues</button><span class="sep"></span>';
   for (const c of IDX.order) h += '<button data-lens="' + esc(c.id) + '"' + (S.lens === c.id ? ' class="on"' : '') + '>' + esc(c.short) + '<b>' + odds(c.odds && c.odds.p) + '</b></button>';
+  h += '<span class="sep"></span><button data-lens="today"' + (S.lens === "today" ? ' class="on"' : '') + '>Today’s move</button>';
   $("#lens").innerHTML = h;
 }
 function renderHead() {
   let k, sub, up, dn, dim;
   if (S.lens === "today") {
-    k = "01 · Today";
+    k = "02 · Today’s move";
     const ph = dayPhase();
     sub = !Q_AT ? dstr(M.as_of) + " close vs the close before"
       : ph === "post" ? "the day’s move: " + dstr(CUR.sd) + " close vs the close before · after hours shown apart"
       : ph === "mixed" ? "live move vs the previous close, after-hours prints included"
       : ph === "pre" ? "pre-market move vs the previous close"
       : "live move vs the previous close";
-    up = "up today"; dn = "down today"; dim = Q_AT ? "no trade yet this session: its last close" : "no live price: " + dstr(M.as_of) + " close";
+    up = "green = up today"; dn = "red = down today"; dim = Q_AT ? "no trade yet this session: its last close" : "no live price: " + dstr(M.as_of) + " close";
   } else if (S.lens === "all") {
-    k = "01 · All eight issues"; sub = "odds × past hit, added up";
-    up = "rises"; dn = "falls"; dim = "";
+    k = "02 · All eight issues"; sub = "odds × past hit, added up · bigger and redder = more at risk";
+    up = "green = gains on balance"; dn = "red = more at risk"; dim = "";
   } else {
     const c = IDX.cat[S.lens];
-    k = "01 · " + c.name; sub = odds(c.odds && c.odds.p) + " " + ((c.odds && c.odds.window) || "") + " · median move on its past days";
-    up = "rose on those days"; dn = "fell on those days"; dim = "borrowed from its group, no past day since it listed, or thin data";
+    k = "02 · " + c.name; sub = odds(c.odds && c.odds.p) + " " + ((c.odds && c.odds.window) || "") + " · median move on its past days";
+    up = "green = it rose on those days (holds up)"; dn = "red = it fell on those days (hit)"; dim = "borrowed from its group, no past day since it listed, or thin data";
   }
   $("#mapk").textContent = k; $("#msub").textContent = sub;
-  $("#legend").innerHTML = '<span><i class="sw u"></i>' + esc(up) + '</span><span><i class="sw d"></i>' + esc(dn) + '</span>' +
+  $("#legend").innerHTML = '<span><i class="sw d"></i>' + esc(dn) + '</span><span><i class="sw u"></i>' + esc(up) + '</span>' +
     '<span><i class="sw g"></i>fewer dots = smaller · solid = biggest on screen</span>' + (dim ? '<span><i class="sw f"></i>dim = ' + esc(dim) + '</span>' : '') +
     '<span>tile size = risk across the eight issues</span>';
 }
@@ -753,8 +837,8 @@ function renderStamp() {
   else if (Q_AT) p = 'Prices <b>paused</b> · last live ' + etTime(Q_AT) + ' ET';
   else if (Q_STATE === "fail") p = 'Prices <b>' + dstr(M.as_of) + ' close</b> · live prices paused';
   else p = 'Prices <b>' + dstr(M.as_of) + ' close</b> · live loading';
-  $("#stamp").innerHTML = p + ' · Odds window <b>' + dstr(w.from) + ' – ' + dstr(w.to, true) + '</b> (' + esc(w.sessions || "?") + ' sessions) · Map built <b>' + etStamp(M.built_at) + '</b>' +
-    (MAP_SRC === "copy" ? ' · <b>saved copy</b>' : '');
+  $("#stamp").innerHTML = 'Map built <b>' + etStamp(M.built_at) + '</b>' + (MAP_SRC === "copy" ? ' · <b>saved copy</b>' : '') +
+    ' · Odds window <b>' + dstr(w.from) + ' – ' + dstr(w.to, true) + '</b> (' + esc(w.sessions || "?") + ' sessions) · ' + p;
 }
 
 /* ---------- lower sections ---------- */
@@ -792,7 +876,7 @@ function renderDates() {
 }
 function renderNotes() {
   const xs = (M.brain && M.brain.extra_catalysts) || [];
-  $("#morek").textContent = "05 · Our notes also name " + xs.length + " more issues, no odds yet";
+  $("#morek").textContent = "06 · Our notes also name " + xs.length + " more issues, no odds yet";
   $("#morerows").innerHTML = xs.map((x) => '<div class="mcard"><b>' + esc(x.name) + '</b>' + (x.plain ? '<p class="ptext">' + esc(x.plain) + '</p>' : '') +
     (x.numbers || []).slice(0, 2).map((n) => '<div class="nfact"><span class="pd">' + esc(n.date ? dstr(n.date, true) : "") + '</span><span>' + esc(n.fact) + tagFlag(n.tag) + '</span></div>').join("") + '</div>').join("");
 }
@@ -800,9 +884,10 @@ function renderSpecs() {
   const meth = (M.method || []).map((m) => '<li>' + esc(m) + '</li>').join("");
   const src = (M.sources || []).map((s) => '<li>' + (s[1] ? '<a href="' + esc(s[1]) + '" target="_blank" rel="noopener">' + esc(s[0]) + '</a>' : esc(s[0])) + '</li>').join("");
   $("#specbody").innerHTML =
-    '<h3>What this page is</h3><p>The markets session builds the catalyst map: eight issues that could move our AI names before ' + esc(dstr(M.window && M.window.to, true)) + ', and how hard each one hit each name on past days like it. This page shows it in the Hub’s tree-map look, with live prices from the chart service the Hub reads.</p>' +
+    '<h3>What this page is</h3><p>The markets session builds the catalyst map: eight issues that could move our AI names before ' + esc(dstr(M.window && M.window.to, true)) + ', and how hard each one hit each name on past days like it. The page leads with risk: first the eight issues and who each one hits (01), then the same numbers in the Hub’s tree-map look (02), which opens on All issues. Prices come last: Today’s move is the last button above the map, and a name’s card shows its price under its risks.</p>' +
+    '<h3>01 · The eight issues</h3><p>One card per issue, highest odds first. Hit hardest = the ' + HARD_N + ' names with the biggest median fall on that issue’s past days; Holds up best = the ' + BEST_N + ' with the smallest fall or a rise. The bars share one scale across all eight cards, so a short bar means that issue barely moves the name. A name with thin data (a new listing) or a number borrowed from its group is listed under the card, not ranked. On a phone the card shows the ticker and the number only. Tap an issue to colour the map by it; tap a name to open that issue on the map with the name’s card.</p>' +
     '<h3>Tile size</h3><p>Odds × past hit, added up over the eight issues (the “Most at risk” number), plus 2.5 so the funds stay readable. Bigger tile = more at risk. Sizes do not change when you switch the colour.</p>' +
-    '<h3>Colour</h3><p>The Hub’s one green and one red. More dots = a bigger number; a solid tile = the 85th-percentile number on screen or more. Today = in the session, the live move vs the previous close (the Hub’s own rule); after the close, the day’s move (the close vs the close before), with any after-hours print shown apart (“AH” on the tile, “After hours” on the card); before the open, the pre-market move, labelled. All issues = odds × past hit, added up. An issue = the median move on that issue’s past days.</p>' +
+    '<h3>Colour</h3><p>The Hub’s one green and one red. More dots = a bigger number; a solid tile = the 85th-percentile number on screen or more. The number on each tile and in every list wears the same colour: green for a rise, red for a fall. A tile names its company under the number when it fits (Today’s move after the close shows the after-hours move there instead, “AH”), never a price. Today’s move = in the session, the live move vs the previous close (the Hub’s own rule); after the close, the day’s move (the close vs the close before), with any after-hours print shown apart (“AH” on the tile, “After hours” on the card); before the open, the pre-market move, labelled. All issues = odds × past hit, added up. An issue = the median move on that issue’s past days.</p>' +
     '<h3>Dim tile</h3><p>Today: no trade yet in this session (or no live price at all), so it shows its last close and that day’s move. An issue: the name had no bar on those days and borrows its group’s median, or its number rests on thin data.</p>' +
     '<h3>Thin data</h3><p>A name with few sessions of history (the map file marks it thin; now Anthropic, listed 19 Nov 2026) is left out of each issue’s top three, set apart below the ranked names in an issue’s list, dimmed on the issue views and tagged “thin data”, as on the markets session’s own page.</p>' +
     '<h3>Landing line and “from here”</h3><p>Landing line = the last close moved by the median low of the past days, where buyers showed up. “From here” = the move from the live price to that line (or to one of our lines).</p>' +
@@ -817,7 +902,8 @@ function measureShare() {
   const el = $("#screenshare"), tb = document.querySelector(".treebox"), sd = $("#side"); if (!el || !tb || !sd) return;
   const A = innerWidth * innerHeight; if (!(A > 0)) return;
   const a = tb.getBoundingClientRect(), b = sd.getBoundingClientRect();
-  el.textContent = "On this " + innerWidth + " × " + innerHeight + " screen the map takes " + Math.round(a.width * a.height / A * 100) + "% (" + Math.round(a.width) + " × " + Math.round(a.height) + " px) and the side panel " + Math.round(b.width * b.height / A * 100) + "% (" + Math.round(b.width) + " × " + Math.round(b.height) + " px).";
+  const bd = $("#board"), c = bd ? bd.getBoundingClientRect() : null;
+  el.textContent = "On this " + innerWidth + " × " + innerHeight + " screen " + (c ? "the eight-issue board is " + Math.round(c.width) + " × " + Math.round(c.height) + " px (" + Math.round(c.width * c.height / A * 100) + "% of one screen), " : "") + "the map takes " + Math.round(a.width * a.height / A * 100) + "% (" + Math.round(a.width) + " × " + Math.round(a.height) + " px) and the side panel " + Math.round(b.width * b.height / A * 100) + "% (" + Math.round(b.width) + " × " + Math.round(b.height) + " px).";
 }
 function renderFoot() {
   $("#foot").innerHTML = 'Catalyst map by the markets session · ' + (MAP_SRC === "copy" ? 'saved copy' : '<a href="' + MAP_URL + '" target="_blank" rel="noopener">map.json</a>') + ' · notes ' + esc((M.brain && M.brain.version) || "") + ' ' + esc((M.brain && M.brain.built_et) || "") + ' · <a href="https://volume-pulse-pied.vercel.app/map.html" target="_blank" rel="noopener">their first version ↗</a>';
@@ -827,17 +913,6 @@ function renderFoot() {
 function tipText(t) {
   const co = IDX.co[t], q = Q[t], r = IDX.risk[t], L = [];
   L.push(t + " · " + (co.name || "") + " · " + (co.group || ""));
-  const d = dayOf(t);
-  if (q && d) {
-    if (d.ph === "post") L.push(dstr(q.sd) + " close " + px(d.p) + " · " + pct(d.v, 2) + " on the day" + (d.rsrc === "FMP" ? " (FMP)" : ""), "After hours " + px(d.ahp) + " · " + pct(d.ah, 2) + " · " + etTime(q.at) + " ET");
-    else if (d.ph === "mixed") L.push("Live " + pct(d.v, 2) + " · " + px(d.p) + " · includes after hours · " + etTime(q.at) + " ET");
-    else if (d.ph === "pre") L.push("Pre-market " + pct(d.v, 2) + " · " + px(d.p) + " · " + etTime(q.at) + " ET");
-    else if (d.ph === "close") L.push(dstr(q.sd) + " close " + px(d.p) + " · " + pct(d.v, 2) + " · FMP");
-    else L.push("Today " + pct(d.v, 2) + " · " + px(d.p) + " · " + (q.src === "FMP" ? "FMP " : "live ") + etTime(q.at) + " ET");
-  }
-  else if (co.last) L.push(dstr(co.last.date) + " close " + px(co.last.close) + " · " + pct(co.last.move, 2) + " · no live price");
-  if (r) L.push("All eight issues " + pct((num(r.up) || 0) - (num(r.down) || 0)) + " · rank " + r.rank + " of " + (M.risk || []).length);
-  if (co.thin) L.push("Thin data: listed " + dstr(co.thin.since || co.listed_from, true) + ", " + (co.thin.sessions || "few") + " sessions of bars");
   const c = IDX.cat[S.lens];
   if (c) {
     const e = (IDX.edge[c.id] || {})[t];
@@ -850,6 +925,17 @@ function tipText(t) {
       else if (noDay(t, c.id)) L.push(c.short + ": no past day since it listed " + dstr(co.listed_from, true));
     }
   }
+  if (r) L.push("All eight issues " + pct((num(r.up) || 0) - (num(r.down) || 0)) + " · rank " + r.rank + " of " + (M.risk || []).length);
+  if (co.thin) L.push("Thin data: listed " + dstr(co.thin.since || co.listed_from, true) + ", " + (co.thin.sessions || "few") + " sessions of bars");
+  const d = dayOf(t);
+  if (q && d) {
+    if (d.ph === "post") L.push(dstr(q.sd) + " close " + px(d.p) + " · " + pct(d.v, 2) + " on the day" + (d.rsrc === "FMP" ? " (FMP)" : ""), "After hours " + px(d.ahp) + " · " + pct(d.ah, 2) + " · " + etTime(q.at) + " ET");
+    else if (d.ph === "mixed") L.push("Live " + pct(d.v, 2) + " · " + px(d.p) + " · includes after hours · " + etTime(q.at) + " ET");
+    else if (d.ph === "pre") L.push("Pre-market " + pct(d.v, 2) + " · " + px(d.p) + " · " + etTime(q.at) + " ET");
+    else if (d.ph === "close") L.push(dstr(q.sd) + " close " + px(d.p) + " · " + pct(d.v, 2) + " · FMP");
+    else L.push("Today " + pct(d.v, 2) + " · " + px(d.p) + " · " + (q.src === "FMP" ? "FMP " : "live ") + etTime(q.at) + " ET");
+  }
+  else if (co.last) L.push(dstr(co.last.date) + " close " + px(co.last.close) + " · " + pct(co.last.move, 2) + " · no live price");
   L.push("Tap for every issue on it");
   return L.join("\n");
 }
@@ -899,9 +985,9 @@ async function loadMap() {
   }
   if (M && M.built_at === j.built_at && MAP_SRC === src) return;
   M = j; MAP_SRC = src; buildIndex();
-  if (S.lens !== "today" && S.lens !== "all" && !IDX.cat[S.lens]) S.lens = "today";
+  if (S.lens !== "today" && S.lens !== "all" && !IDX.cat[S.lens]) S.lens = "all";
   if (S.co && !IDX.co[S.co]) S.co = null;
-  renderLens(); renderHead(); layout(true); renderSide(false); renderRisk(); renderMix(); renderDates(); renderNotes(); renderSpecs(); renderStamp(); renderFoot();
+  renderBoard(); renderLens(); renderHead(); layout(true); renderSide(false); renderRisk(); renderMix(); renderDates(); renderNotes(); renderSpecs(); renderStamp(); renderFoot();
 }
 async function pollQuotes() {
   if (!M || Q_BUSY || document.hidden) return;
@@ -1018,10 +1104,17 @@ document.addEventListener("click", (ev) => {
   if (coarse.matches) tip.classList.remove("on");
   if (!el || !IDX) return;
   if (el.dataset.view) { setView(el.dataset.view); return; }
-  if (el.dataset.lens) { setLens(el.dataset.lens, !!el.dataset.keep); return; }
+  if (el.dataset.lens) {
+    setLens(el.dataset.lens, !!el.dataset.keep);
+    if (el.dataset.go) { const p = $("#mappanel"); if (p && p.scrollIntoView) p.scrollIntoView({ behavior: "smooth", block: "start" }); }
+    return;
+  }
   if (el.dataset.x) { selectCo(null); return; }
   if (el.dataset.t) { selectCo(el.dataset.t, false); return; }
-  if (el.dataset.co) selectCo(el.dataset.co, true);
+  if (el.dataset.co) {
+    if (el.dataset.bl && el.dataset.bl !== S.lens && IDX.cat[el.dataset.bl]) setLens(el.dataset.bl, true);
+    selectCo(el.dataset.co, true);
+  }
 });
 document.addEventListener("keydown", (ev) => {
   const t = ev.target;
