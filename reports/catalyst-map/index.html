@@ -1,0 +1,891 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Catalyst map · Scintilla</title>
+<meta name="description" content="Who each issue hits, and how hard: the markets session's catalyst map in the Hub's tree-map look, with live prices.">
+<style>
+/* Scintilla report shell (same tokens as /reports/ai-chain-visual/) + the Hub's Geiger pair for the tree map.
+   Dark only, like the Hub. One green and one red on the whole page: --bull and --bear, exactly the Hub's. */
+:root{color-scheme:dark;
+ --bg:#0A0A0F;--panel:#0D1118;--panel2:#0F151E;--tile:#0B0F16;--line:#1A2230;--line2:#252538;
+ --ink:#E8F0FB;--ink2:#A8B5C8;--ink3:#8A8AA6;--dim:#4A4A6A;--crk:#00D4FF;
+ --bull:#00FFA3;--bear:#FF2D55;
+ --mono:"JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace;
+ --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif;}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink)}
+body{font-family:var(--sans);font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased;padding:0 16px}
+a{color:var(--crk);text-decoration:none} a:hover{text-decoration:underline}
+button{font:inherit;color:inherit}
+.wrap{max-width:1640px;margin:0 auto}
+header.top{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:14px 0 10px;border-bottom:1px solid var(--line)}
+.wordmark{font-family:var(--mono);font-weight:700;font-size:15px;letter-spacing:.28em;color:var(--ink);text-shadow:0 0 6px rgba(0,212,255,.32)}
+.htitle{font-family:var(--mono);font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:var(--ink2)}
+.hlinks{margin-left:auto;display:flex;gap:14px;font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+.hero{padding:18px 0 2px}
+.hero h1{font-family:var(--mono);font-size:22px;letter-spacing:.06em;margin:0;text-transform:uppercase;text-wrap:balance}
+.stamp{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink3);margin-top:8px;line-height:1.8}
+.stamp b{color:var(--ink2);font-weight:600}
+.stamp .liveok{color:var(--bull)}
+nav.lens{position:sticky;top:0;z-index:20;background:rgba(10,10,15,.94);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);display:flex;gap:6px;overflow-x:auto;padding:10px 0;margin:10px 0 0;border-bottom:1px solid var(--line);scrollbar-width:none}
+nav.lens::-webkit-scrollbar{display:none}
+nav.lens button{flex:none;font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink2);background:none;border:0;padding:7px 11px;border-radius:3px;box-shadow:inset 0 0 0 1px var(--line2);cursor:pointer;white-space:nowrap}
+nav.lens button b{color:var(--ink);font-weight:700;margin-left:7px}
+nav.lens button:hover{color:var(--ink)}
+nav.lens button.on{color:var(--ink);box-shadow:inset 0 0 0 1px rgba(0,212,255,.6);background:rgba(0,212,255,.07)}
+nav.lens .sep{flex:none;width:1px;background:var(--line2);margin:4px 3px}
+section.panel{background:var(--panel);border-radius:6px;padding:16px 16px 14px;margin:14px 0;box-shadow:inset 0 0 0 1px var(--line);scroll-margin-top:60px}
+.sec-k{font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.26em;color:var(--crk);text-transform:uppercase}
+.msub{font-family:var(--mono);font-size:11px;letter-spacing:.1em;color:var(--ink2);text-transform:uppercase}
+.maphead{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin-bottom:10px}
+.views{margin-left:auto;display:flex;border-radius:3px;box-shadow:inset 0 0 0 1px var(--line2)}
+.views button{font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink3);background:none;border:0;padding:6px 12px;cursor:pointer}
+.views button.on{color:var(--ink);background:rgba(0,212,255,.08)}
+.mapgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,430px);gap:16px;height:clamp(520px,68vh,780px)}
+.treebox{position:relative;min-height:0}
+.tree{position:absolute;inset:0;transition:transform .35s ease;transform-style:preserve-3d}
+.tree.tilt{transform:perspective(1300px) rotateX(30deg) scale(.92);transform-origin:50% 60%}
+.glab{position:absolute;height:20px;padding:2px 2px 0;font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.16em;color:var(--ink3);text-transform:uppercase;white-space:nowrap;overflow:hidden;pointer-events:none}
+.tile{position:absolute;cursor:pointer;box-shadow:inset 0 0 0 1px var(--line);overflow:hidden;outline:none;transition:transform .35s ease,box-shadow .12s linear,opacity .2s}
+.tile:hover,.tile:focus-visible{box-shadow:inset 0 0 0 1px var(--crk)}
+.tile.sel{box-shadow:inset 0 0 0 2px var(--crk)}
+.tile.dim{opacity:.55}
+.tree.tilt .tile{transform:translateZ(calc(var(--z,4) * 1px));box-shadow:inset 0 0 0 1px var(--line),0 calc(var(--z,4) * .45px) calc(var(--z,4) * .8px) rgba(0,0,0,.62)}
+.tree.tilt .tile.sel{box-shadow:inset 0 0 0 2px var(--crk),0 calc(var(--z,4) * .45px) calc(var(--z,4) * .8px) rgba(0,0,0,.62)}
+.plate{position:absolute;left:4px;top:4px;display:flex;flex-direction:column;align-items:flex-start;gap:2px;max-width:calc(100% - 8px);pointer-events:none}
+.plate>*{background:rgba(6,8,12,.93);border-radius:2px;padding:0 4px;font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1.25}
+.plate .tk{font-weight:700;color:var(--ink);font-size:var(--fs,13px);letter-spacing:.04em}
+.plate .v{font-weight:600;color:var(--ink);font-size:var(--fs2,12px)}
+.plate .s{font-weight:500;color:var(--ink2);font-size:11px}
+.plate [hidden]{display:none!important}
+.tile.n0 .plate{display:none}
+.tile.n1 .v,.tile.n1 .s,.tile.n2 .s{display:none}
+.side{scroll-margin-top:64px;min-height:0;overflow-y:auto;background:var(--tile);border-radius:6px;box-shadow:inset 0 0 0 1px var(--line);padding:14px 14px 12px;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
+.side h2{font-size:19px;line-height:1.25;margin:4px 0 6px;font-weight:650;text-wrap:balance}
+.ctk{font-family:var(--mono);font-size:12px;color:var(--ink3);margin-left:4px;font-weight:500}
+.cohead{display:flex;align-items:center;gap:8px}
+.xbtn{margin-left:auto;background:none;border:0;color:var(--ink3);font-size:22px;line-height:1;cursor:pointer;padding:0 4px}
+.xbtn:hover{color:var(--ink)}
+.odds{font-family:var(--mono);font-size:12px;color:var(--ink2);letter-spacing:.03em;margin:2px 0 8px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px}
+.odds b{font-size:22px;color:var(--ink)}
+.flag{display:inline-block;font-family:var(--mono);font-size:11px;letter-spacing:.04em;padding:0 6px;border-radius:3px;white-space:nowrap;color:var(--ink3);box-shadow:inset 0 0 0 1px var(--line2);margin-left:4px}
+.ptext{color:var(--ink2);font-size:13.5px;line-height:1.5;margin:0}
+.note{font-family:var(--mono);font-size:11px;color:var(--ink3);letter-spacing:.02em;margin:4px 0 0;display:block}
+.blk{border-top:1px solid var(--line);padding-top:9px;margin-top:11px}
+.blk-k{font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.2em;color:var(--ink3);text-transform:uppercase;margin-bottom:6px}
+.cprice{font-family:var(--mono);font-size:12px;color:var(--ink3);margin:2px 0 4px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+.cprice b{color:var(--ink);font-size:20px}
+.cprice .up,.cprice .down{font-size:14px;font-weight:700}
+.up{color:var(--bull)} .down{color:var(--bear)}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.big{font-family:var(--mono);font-size:13px;color:var(--ink3)}
+.big b{font-size:18px;margin-right:6px}
+.hrow{display:grid;grid-template-columns:64px minmax(0,1fr) 66px;gap:1px 10px;align-items:center;width:100%;text-align:left;background:none;border:0;padding:5px 5px;border-radius:3px;cursor:pointer}
+.hrow.wide{grid-template-columns:104px minmax(0,1fr) 66px}
+.hrow:hover{background:rgba(0,212,255,.05)}
+.hrow.on{background:rgba(0,212,255,.09);box-shadow:inset 0 0 0 1px rgba(0,212,255,.35)}
+.hrow .tk{font-family:var(--mono);font-weight:700;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hrow .val{font-family:var(--mono);font-size:12px;text-align:right;font-variant-numeric:tabular-nums}
+.hrow .sub{grid-column:2 / 4;font-family:var(--mono);font-size:11px;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar{position:relative;display:block;height:9px;min-width:0}
+.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:2px}
+.bar i.ub{background:var(--bull)} .bar i.db{background:var(--bear)}
+.ilist{display:grid;gap:4px;margin-top:8px}
+.irow{display:grid;grid-template-columns:52px minmax(0,1fr);gap:0 10px;align-items:baseline;text-align:left;background:var(--panel);border:0;border-radius:4px;padding:8px 10px;cursor:pointer;box-shadow:inset 0 0 0 1px var(--line)}
+.irow:hover{box-shadow:inset 0 0 0 1px rgba(0,212,255,.45)}
+.iodds{font-family:var(--mono);font-size:18px;font-weight:700;grid-row:span 2}
+.iname{font-weight:650;font-size:14px}
+.itop{font-family:var(--mono);font-size:11px;color:var(--ink3)}
+.pday,.nfact{display:grid;grid-template-columns:92px minmax(0,1fr);gap:8px;padding:4px 0;align-items:baseline}
+.pd{font-family:var(--mono);font-size:11px;color:var(--ink3);white-space:nowrap}
+.nfact span:last-child{font-size:13px;color:var(--ink2)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-family:var(--mono);font-size:11px;color:var(--ink2);padding:3px 7px;border-radius:3px;box-shadow:inset 0 0 0 1px var(--line2)}
+.chip b{color:var(--ink)}
+.lrow{padding:6px 0}
+.lk{font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.lnk{background:none;border:0;padding:0;color:var(--ink);font-weight:650;cursor:pointer;text-decoration:underline;text-decoration-color:var(--line2);text-underline-offset:3px}
+.lnk:hover{color:var(--crk)}
+.srcs{display:flex;flex-direction:column;gap:3px;margin-top:6px}
+.srcs a{font-family:var(--mono);font-size:11px;color:var(--ink3);text-decoration:underline}
+.nt{padding:4px 0 8px}
+.nt>b{font-size:13.5px}
+.lv{display:grid;grid-template-columns:minmax(0,1fr) auto 112px;gap:2px 10px;padding:4px 0;align-items:baseline;border-top:1px dashed rgba(37,37,56,.7)}
+.lv:first-child{border-top:0}
+.lvl{font-size:13px;color:var(--ink2)}
+.lvv{font-family:var(--mono);font-size:12px;color:var(--ink);white-space:nowrap}
+.lvd{font-family:var(--mono);font-size:11px;color:var(--ink3);text-align:right;white-space:nowrap}
+.lvs{grid-column:1 / 4;font-family:var(--mono);font-size:11px;color:var(--dim);margin-top:-2px}
+.lv.now{background:rgba(0,212,255,.07);border-radius:3px;padding:4px 6px;border-top:0}
+.lv.now .lvl,.lv.now .lvv{color:var(--crk);font-weight:700}
+.part,.bt{display:flex;justify-content:space-between;gap:10px;font-size:13px;color:var(--ink2);padding:2px 0}
+.part .num,.bt .num{font-size:12px;color:var(--ink)}
+.bt .note{margin:0}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-family:var(--mono);font-size:11px;color:var(--ink2);margin-top:10px;align-items:center}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{display:inline-block;width:12px;height:12px;border-radius:2px}
+.sw.u{background:var(--bull)} .sw.d{background:var(--bear)}
+.sw.g{background:radial-gradient(circle at center,var(--bull) 1.2px,transparent 1.7px) 0 0/5px 5px;box-shadow:inset 0 0 0 1px var(--line2)}
+.sw.f{background:var(--bear);opacity:.55}
+.rgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-auto-flow:column;grid-template-rows:repeat(var(--rows,15),auto);gap:0 28px;margin-top:8px}
+.rrow{display:grid;grid-template-columns:24px 150px minmax(60px,1fr) 62px minmax(0,190px) 62px;gap:0 10px;align-items:center;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:6px 4px;cursor:pointer}
+.rrow:hover{background:rgba(0,212,255,.05)}
+.rk{color:var(--ink3);font-size:11px}
+.rname{display:flex;align-items:baseline;gap:7px;min-width:0}
+.rname b{font-family:var(--mono);font-size:12.5px}
+.rname small{font-size:12px;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rrow .val{font-size:12px;text-align:right}
+.rtop{font-family:var(--mono);font-size:11px;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rlive{font-size:12px;text-align:right}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 16px}
+.mrow{padding:9px 0;border-top:1px solid var(--line)}
+.mrow:first-of-type{border-top:0}
+.mpair{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin-bottom:3px}
+.drow{display:grid;grid-template-columns:112px minmax(0,1fr) auto;gap:2px 12px;padding:7px 0;border-top:1px solid var(--line);align-items:baseline}
+.drow:first-of-type{border-top:0}
+.dd{font-size:13px;font-weight:700;white-space:nowrap}
+.dd small,.dn2 small{display:block;font-weight:400;font-size:11px;color:var(--ink3);font-family:var(--mono)}
+.dn2 b{font-size:13.5px;font-weight:650}
+.dn2 small{font-family:var(--sans);font-size:12.5px;color:var(--ink2);white-space:normal}
+.dk{font-family:var(--mono);font-size:11px;color:var(--ink3);text-transform:uppercase;letter-spacing:.06em;white-space:nowrap}
+details.more>summary{cursor:pointer;list-style:none}
+details.more>summary::-webkit-details-marker{display:none}
+details.more>summary::before{content:"▸ ";color:var(--ink3)}
+details.more[open]>summary::before{content:"▾ "}
+.mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr));gap:10px;margin-top:12px}
+.mcard{background:var(--tile);border-radius:5px;padding:10px 12px;box-shadow:inset 0 0 0 1px var(--line)}
+.mcard b{font-size:14px}
+details.sc-pagespecs{margin:18px 0 10px;padding:10px 14px;border-radius:6px;box-shadow:inset 0 0 0 1px var(--line);background:var(--panel)}
+details.sc-pagespecs>summary{cursor:pointer;font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.26em;color:var(--ink3);text-transform:uppercase}
+.specs{display:grid;gap:8px;margin-top:10px;max-width:1100px}
+.specs h3{font-family:var(--mono);font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--ink3);margin:10px 0 0}
+.specs p,.specs li{color:var(--ink2);font-size:13.5px;margin:0}
+.specs ul,.specs ol{margin:0;padding-left:20px;display:grid;gap:3px}
+.foot{font-family:var(--mono);font-size:11px;color:var(--ink3);padding:8px 0 28px;letter-spacing:.04em}
+.foot a{color:var(--ink3);text-decoration:underline}
+.err{padding:40px 10px;text-align:center;font-family:var(--mono);font-size:12px;color:var(--ink3)}
+#tip{position:fixed;z-index:50;left:0;top:0;pointer-events:none;max-width:340px;background:#121A26;color:var(--ink);font-family:var(--mono);font-size:11.5px;line-height:1.5;padding:8px 10px;border-radius:4px;box-shadow:0 0 0 1px rgba(0,212,255,.35),0 8px 24px rgba(0,0,0,.5);white-space:pre-line;opacity:0;transition:opacity .08s}
+#tip.on{opacity:1}
+@media (max-width:1100px){
+ .mapgrid{grid-template-columns:minmax(0,1fr);height:auto}
+ .treebox{height:min(600px,74vh)}
+ .side{height:min(640px,78vh)}
+ .rgrid{grid-template-columns:minmax(0,1fr);grid-auto-flow:row;grid-template-rows:none}
+ .grid2{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:640px){
+ .hero h1{font-size:18px}
+ .rrow{grid-template-columns:22px 64px minmax(40px,1fr) 58px 56px}
+ .rname small,.rtop{display:none}
+ .treebox{height:min(760px,90vh)}
+ .hrow .sub{white-space:normal}
+ .hlinks{margin-left:0}
+ .drow{grid-template-columns:92px minmax(0,1fr)}
+ .dk{grid-column:2;white-space:normal}
+}
+@media (prefers-reduced-motion:reduce){.tree,.tile{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+ <span class="wordmark">SCINTILLA</span><span class="htitle">Reports · Catalyst map</span>
+ <span class="hlinks"><a href="https://volume-pulse-pied.vercel.app/map.html" target="_blank" rel="noopener">First version ↗</a><a href="/">Hub ↗</a></span>
+</header>
+<section class="hero">
+ <h1>Who each issue hits, and how hard</h1>
+ <div class="stamp" id="stamp">Loading the map …</div>
+</section>
+<nav class="lens" id="lens" aria-label="Colour the map by"></nav>
+<section class="panel" id="mappanel">
+ <div class="maphead"><span class="sec-k" id="mapk">01 · Today</span><span class="msub" id="msub"></span>
+  <span class="views" role="group" aria-label="View"><button data-view="flat" class="on">Flat</button><button data-view="tilt">Tilt</button></span></div>
+ <div class="mapgrid">
+  <div class="treebox"><div class="tree" id="tree"></div></div>
+  <aside class="side" id="side" aria-live="polite"></aside>
+ </div>
+ <div class="legend" id="legend"></div>
+</section>
+<section class="panel" id="risk">
+ <div class="maphead"><span class="sec-k">02 · Most at risk right now</span><span class="msub">odds × past hit, added up · its biggest part · today</span></div>
+ <div class="rgrid" id="riskrows"></div>
+</section>
+<div class="grid2">
+ <section class="panel" id="mix"><div class="sec-k">03 · How the issues mix</div><div id="mixrows"></div></section>
+ <section class="panel" id="dates"><div class="sec-k">04 · Dates that test it</div><div id="daterows"></div></section>
+</div>
+<section class="panel" id="more"><details class="more"><summary class="sec-k" id="morek">05 · Our notes also name</summary><div class="mgrid" id="morerows"></div></details></section>
+<details class="sc-pagespecs" id="specs"><summary>Page specs</summary><div class="specs" id="specbody"></div></details>
+<div class="foot" id="foot"></div>
+</div>
+<div id="tip" role="tooltip"></div>
+<script>
+(function () {
+"use strict";
+/* Data: the markets session's catalyst map (they rebuild it); a saved copy beside this page is the fallback.
+   Prices: the chart service the Hub reads (CORS answers scintillahub.ai only, so this page lives here). */
+const MAP_URL = "https://volume-pulse-pied.vercel.app/data/map/map.json";
+const MAP_COPY = "./map.json";
+const CHART_API = "https://scintilla-massive-chart-api.fly.dev";
+/* Names the chart service does not price (a new listing like Anthropic, or a name outside its list) come from FMP through the
+   Station's off-list function: at most 5 names, once a minute. SB and ANON are the Hub's own public client settings (role anon),
+   the same ones index.html ships. FMP gives the regular-session price, so after 16:00 ET it shows the close. */
+const SB = "https://wadinxqplrggagkvrdag.supabase.co";
+const ANON = (typeof window !== "undefined" && window.SC_ANON_KEY) || "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndhZGlueHFwbHJnZ2Fna3ZyZGFnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA1NDk0MTYsImV4cCI6MjA5NjEyNTQxNn0.1UKKUb_fY-xOy33vNUszDzxGECqQxdcwaxb9kN7KY-g";
+const OFF_MS = 60000;
+const QUOTE_MS = 15000, MAP_MS = 15 * 60 * 1000, QUOTE_TIMEOUT = 9000;
+/* The chart computers sleep outside Mon–Fri 03:50–21:15 ET (the Fly sleep job). A request can wake one,
+   so the page asks for no prices then; it keeps the last live price and says so. */
+const AWAKE_FROM = 3 * 60 + 50, AWAKE_TO = 21 * 60 + 15;
+const BULL = "0,255,163", BEAR = "255,45,85";
+const MINUS = "\u2212";
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+let M = null, MAP_SRC = "", IDX = null, LAY = "", SCALE = 2;
+const Q = {};
+let Q_AT = 0, Q_STATE = "wait", Q_BUSY = false, OFF_AT = 0, OFF_BUSY = false;
+const S = { lens: "today", co: null, view: "flat" };
+let TILES = {};
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const num = (v) => (v == null || v === "" || !isFinite(+v)) ? null : +v;
+
+function pct(v, d) {
+  v = num(v); if (v == null) return "—";
+  d = d == null ? 1 : d;
+  const a = Math.abs(v).toFixed(d);
+  if (+a === 0) return (0).toFixed(d) + "%";
+  return (v > 0 ? "+" : MINUS) + a + "%";
+}
+function px(v) { v = num(v); return v == null ? "—" : v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function odds(p) { p = num(p); return p == null ? "—" : Math.round(p * 100) + "%"; }
+function dstr(iso, withYear) {
+  if (!iso) return "—";
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso)); if (!m) return String(iso);
+  const yr = M && M.as_of ? String(M.as_of).slice(0, 4) : "";
+  return (+m[3]) + " " + MON[+m[2] - 1] + ((withYear || m[1] !== yr) ? " " + m[1] : "");
+}
+function etTime(ms) {
+  try { return new Date(ms).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }); }
+  catch (e) { return ""; }
+}
+function flyAwake() {
+  try {
+    const p = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date());
+    const g = (k) => (p.find((x) => x.type === k) || {}).value || "";
+    const wd = g("weekday"); let hh = +g("hour"); if (hh === 24) hh = 0;
+    const m = hh * 60 + (+g("minute"));
+    return wd !== "Sat" && wd !== "Sun" && m >= AWAKE_FROM && m < AWAKE_TO;
+  } catch (e) { return true; }
+}
+function etStamp(iso) {
+  const t = Date.parse(iso); if (!isFinite(t)) return "—";
+  try {
+    const p = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date(t));
+    const g = (k) => (p.find((x) => x.type === k) || {}).value || "";
+    return g("day") + " " + g("month") + ", " + g("hour") + ":" + g("minute") + " ET";
+  } catch (e) { return String(iso); }
+}
+
+function buildIndex() {
+  const cat = {}, co = {}, edge = {}, risk = {}, extra = {};
+  M.catalysts.forEach((c) => { cat[c.id] = c; });
+  M.companies.forEach((c) => { co[c.ticker] = c; });
+  M.edges.forEach((e) => { (edge[e.catalyst] = edge[e.catalyst] || {})[e.ticker] = e; });
+  (M.risk || []).forEach((r) => { risk[r.ticker] = r; });
+  ((M.brain && M.brain.extra_catalysts) || []).forEach((x) => { if (x && x.brain_id) extra[x.brain_id] = x; });
+  const order = M.catalysts.slice().sort((a, b) => (num(b.odds && b.odds.p) || 0) - (num(a.odds && a.odds.p) || 0));
+  IDX = { cat, co, edge, risk, extra, order };
+}
+
+/* ---------- values on the map ---------- */
+function livePrice(t) { const q = Q[t]; if (q) return q.p; const c = IDX.co[t]; return c && c.last ? num(c.last.close) : null; }
+function lensVal(t) {
+  if (S.lens === "today") {
+    const q = Q[t]; if (q && q.chg != null) return q.chg;
+    const c = IDX.co[t]; return c && c.last ? num(c.last.move) : null;
+  }
+  if (S.lens === "all") { const r = IDX.risk[t]; return r ? (num(r.up) || 0) - (num(r.down) || 0) : null; }
+  const e = (IDX.edge[S.lens] || {})[t]; return e ? num(e.hit) : null;
+}
+function isDim(t) {
+  if (S.lens === "today") return !(Q[t] && Q[t].chg != null);
+  if (S.lens === "all") return false;
+  const e = (IDX.edge[S.lens] || {})[t]; return !!(e && (e.basis === "group" || e.basis === "all"));
+}
+function subLine(t) {
+  if (S.lens === "today" || S.lens === "all") return px(livePrice(t));
+  const e = (IDX.edge[S.lens] || {})[t];
+  return e && num(e.landing) != null ? "lands " + px(e.landing) : "";
+}
+function fromHere(level, t) {
+  const p = livePrice(t); level = num(level);
+  if (p == null || level == null || !(p > 0)) return null;
+  return (level / p - 1) * 100;
+}
+function weight(t) { const r = IDX.risk[t]; const d = r ? Math.max(0, num(r.down) || 0) : 0; return d + 2.5; }
+function p85(vals) {
+  const a = vals.map((v) => Math.abs(num(v) || 0)).filter((v) => isFinite(v) && v > 0).sort((x, y) => x - y);
+  if (!a.length) return 2;
+  return Math.max(0.4, a[Math.min(a.length - 1, Math.floor(a.length * 0.85))]);
+}
+/* The Hub's grain (heatGrain): exactly one green or one red at full strength; how much of the tile the dots
+   cover carries the size. Full sheet = the 85th-percentile number on screen or more. */
+function grain(v) {
+  v = num(v); if (v == null) return "transparent";
+  const rgb = "rgb(" + (v >= 0 ? BULL : BEAR) + ")";
+  const r = Math.min(1, Math.abs(v) / (SCALE || 2));
+  const rad = 0.55 + Math.pow(r, 0.5) * 3.15;
+  if (rad >= 3.55) return rgb;
+  return "radial-gradient(circle at center, " + rgb + " " + rad.toFixed(2) + "px, transparent " + (rad + 0.5).toFixed(2) + "px) 0 0 / 5px 5px";
+}
+
+/* Squarified treemap (Bruls, Huizing & van Wijk), the Hub's l0TreeLayout. Items must come in descending weight. */
+function squarify(items, X, Y, W, H) {
+  const out = [];
+  if (!items.length || !(W > 0) || !(H > 0)) return out;
+  const total = items.reduce((s, it) => s + it.w, 0);
+  if (!(total > 0)) return out;
+  const k = (W * H) / total;
+  const q = items.map((it) => ({ i: it.i, a: it.w * k }));
+  let rx = X, ry = Y, rw = W, rh = H, row = [], rowSum = 0;
+  const worst = (r, s, len) => {
+    if (!r.length || !(s > 0) || !(len > 0)) return Infinity;
+    let mx = -Infinity, mn = Infinity;
+    for (const it of r) { if (it.a > mx) mx = it.a; if (it.a < mn) mn = it.a; }
+    const l2 = len * len, s2 = s * s;
+    return Math.max((l2 * mx) / s2, s2 / (l2 * mn));
+  };
+  const flush = () => {
+    if (!row.length) return;
+    if (rw >= rh) {
+      const cw = Math.min(rw, rowSum / Math.max(1e-6, rh)); let cy = ry;
+      for (const it of row) { const ch = rowSum > 0 ? (it.a / rowSum) * rh : 0; out.push({ i: it.i, x: rx, y: cy, w: cw, h: ch }); cy += ch; }
+      rx += cw; rw -= cw;
+    } else {
+      const ch = Math.min(rh, rowSum / Math.max(1e-6, rw)); let cx = rx;
+      for (const it of row) { const cw = rowSum > 0 ? (it.a / rowSum) * rw : 0; out.push({ i: it.i, x: cx, y: ry, w: cw, h: ch }); cx += cw; }
+      ry += ch; rh -= ch;
+    }
+    row = []; rowSum = 0;
+  };
+  for (const it of q) {
+    const len = Math.min(rw, rh);
+    if (!row.length || worst(row.concat([it]), rowSum + it.a, len) <= worst(row, rowSum, len)) { row.push(it); rowSum += it.a; }
+    else { flush(); row.push(it); rowSum = it.a; }
+  }
+  flush();
+  return out;
+}
+
+/* Label size: the largest letters (17 px down to 11) that still fit the ticker and its number; the third line (price, or where it
+   lands) only when it fits too, checked again at each repaint because its length changes with the lens. Mono letters ≈ 0.62 em wide. */
+const CW = 0.62, PADW = 14, PADH = 10;
+function fitLabel(w, h, tlen) {
+  const fits = (fs, lines) => {
+    const fs2 = Math.max(11, fs * 0.84);
+    const w1 = tlen * fs * CW + PADW, h1 = fs * 1.25 + PADH;
+    if (lines === 1) return w >= w1 && h >= h1;
+    const w2 = Math.max(w1, 6 * fs2 * CW + PADW), h2 = h1 + fs2 * 1.25 + 2;
+    if (lines === 2) return w >= w2 && h >= h2;
+    return w >= Math.max(w2, 8 * 11 * CW + PADW) && h >= h2 + 11 * 1.25 + 2;
+  };
+  const top = Math.floor(Math.max(11, Math.min(17, w / 4.4, h / 3.3)));
+  for (let fs = top; fs >= 11; fs--) if (fits(fs, 2)) return { fs, n: fits(fs, 3) ? 3 : 2 };
+  for (let fs = top; fs >= 11; fs--) if (fits(fs, 1)) return { fs, n: 1 };
+  return { fs: 11, n: 0 };
+}
+
+/* Layout runs only when the box size or the map file changes; a lens switch or a new price only repaints. */
+function layout(force) {
+  const box = $("#tree"); if (!box || !M || !IDX) return;
+  const W = Math.floor(box.clientWidth), H = Math.floor(box.clientHeight);
+  if (!(W > 40 && H > 40)) return;
+  const key = W + "x" + H + "|" + M.built_at + "|" + M.companies.length;
+  if (!force && LAY === key) return;
+  LAY = key; box.textContent = ""; TILES = {};
+  const groups = new Map();
+  M.companies.forEach((c) => { const g = c.group || "Other"; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(c); });
+  const gl = Array.from(groups.entries()).map(([g, cs]) => ({
+    g, cs: cs.slice().sort((a, b) => weight(b.ticker) - weight(a.ticker)),
+    w: cs.reduce((s, c) => s + weight(c.ticker), 0)
+  })).sort((a, b) => b.w - a.w);
+  const gcells = squarify(gl.map((x, i) => ({ i, w: x.w })), 0, 0, W, H);
+  const GUT = 4, frag = document.createDocumentFragment();
+  for (const gc of gcells) {
+    const g = gl[gc.i];
+    const x = gc.x + GUT / 2, y = gc.y + GUT / 2, w = gc.w - GUT, h = gc.h - GUT;
+    if (!(w > 4 && h > 4)) continue;
+    const showLab = w >= g.g.length * 7.8 + 14 && h >= 72;
+    const LH = showLab ? 20 : 0;
+    if (showLab) {
+      const ge = document.createElement("div");
+      ge.className = "glab"; ge.textContent = g.g;
+      ge.style.left = x.toFixed(1) + "px"; ge.style.top = y.toFixed(1) + "px"; ge.style.width = w.toFixed(1) + "px";
+      frag.appendChild(ge);
+    }
+    const cells = squarify(g.cs.map((c, i) => ({ i, w: weight(c.ticker) })), x, y + LH, w, h - LH);
+    for (const c of cells) {
+      const co = g.cs[c.i], t = co.ticker;
+      const el = document.createElement("div");
+      el.className = "tile"; el.tabIndex = 0; el.setAttribute("role", "button"); el.dataset.t = t;
+      el.setAttribute("aria-label", t + " " + (co.name || ""));
+      el.style.left = c.x.toFixed(1) + "px"; el.style.top = c.y.toFixed(1) + "px";
+      el.style.width = Math.max(0, c.w).toFixed(1) + "px"; el.style.height = Math.max(0, c.h).toFixed(1) + "px";
+      const L = fitLabel(c.w, c.h, t.length), fs = L.fs, fs2 = Math.max(11, fs * 0.84), n = L.n;
+      el.classList.add("n" + n);
+      el.style.setProperty("--fs", fs.toFixed(1) + "px"); el.style.setProperty("--fs2", fs2.toFixed(1) + "px");
+      el.innerHTML = '<div class="plate"><b class="tk">' + esc(t) + '</b><span class="v"></span><span class="s"></span></div>';
+      frag.appendChild(el);
+      TILES[t] = { el, v: el.querySelector(".v"), s: el.querySelector(".s"), w: c.w, n };
+    }
+  }
+  box.appendChild(frag);
+  paint();
+}
+function paint() {
+  if (!M || !IDX) return;
+  SCALE = p85(M.companies.map((c) => lensVal(c.ticker)));
+  for (const c of M.companies) {
+    const T = TILES[c.ticker]; if (!T) continue;
+    const v = lensVal(c.ticker);
+    T.el.style.background = grain(v);
+    T.el.classList.toggle("dim", isDim(c.ticker));
+    T.el.classList.toggle("sel", S.co === c.ticker);
+    const r = v == null ? 0 : Math.min(1, Math.abs(v) / SCALE);
+    T.el.style.setProperty("--z", (3 + Math.pow(r, 0.7) * 44).toFixed(1));
+    T.v.textContent = pct(v);
+    const sub = subLine(c.ticker);
+    T.s.textContent = sub;
+    T.s.hidden = !(T.n >= 3 && sub && sub.length * 11 * CW + PADW <= T.w);
+  }
+}
+
+/* ---------- words ---------- */
+function kindWord(k) { return k === "event" ? "Issue · named past days" : k === "factor" ? "Issue · market series" : k === "judgment" ? "Issue · our judgment" : "Issue"; }
+function basisWord(e) {
+  const n = e.n ? e.n + " past day" + (e.n === 1 ? "" : "s") : "its past days";
+  if (e.basis === "measured") return " · median of " + n;
+  if (e.basis === "group") return " · borrowed from its group (no bar then)";
+  if (e.basis === "all") return " · borrowed from all our names (no bar then)";
+  if (e.basis === "judgment") return " · our judgment by group";
+  return "";
+}
+function basisShort(e) { return e.basis === "group" || e.basis === "all" ? " · borrowed" : e.basis === "judgment" ? " · judgment" : ""; }
+function tagFlag(tag) { const t = String(tag || "").replace(/[\[\]]/g, "").toLowerCase(); return t ? '<span class="flag">' + esc(t) + '</span>' : ""; }
+function issueLabel(k) {
+  if (IDX.cat[k]) return IDX.cat[k].short;
+  const x = IDX.extra["cat." + String(k).replace(/^x\./, "")];
+  if (x && x.name) return String(x.name).split(/[:(]/)[0].trim();
+  return String(k).replace(/^x\./, "").replace(/_/g, " ");
+}
+function corr(v) { v = num(v); return v == null ? "" : (v > 0 ? "+" : v < 0 ? MINUS : "") + Math.abs(v).toFixed(2); }
+function blk(k, inner) { return '<div class="blk"><div class="blk-k">' + esc(k) + '</div>' + inner + '</div>'; }
+function bar(v, mx) {
+  v = num(v); if (v == null) return '<span class="bar"></span>';
+  const w = Math.max(2, Math.min(100, Math.abs(v) / (mx || 1) * 100));
+  return '<span class="bar"><i class="' + (v >= 0 ? "ub" : "db") + '" style="width:' + w.toFixed(1) + '%"></i></span>';
+}
+function srcLinks(src) {
+  const a = (src || []).filter((s) => s && s[0]);
+  if (!a.length) return "";
+  return '<div class="srcs">' + a.map((s) => s[1] ? '<a href="' + esc(s[1]) + '" target="_blank" rel="noopener">' + esc(s[0]) + ' ↗</a>' : '<span class="note">' + esc(s[0]) + '</span>').join("") + '</div>';
+}
+function noteHTML(n) {
+  if (!n) return "";
+  return '<div class="nt">' + (n.name ? '<b>' + esc(n.name) + '</b>' : '') + (n.plain ? '<p class="ptext">' + esc(n.plain) + '</p>' : '') +
+    (n.numbers || []).slice(0, 4).map((x) => '<div class="nfact"><span class="pd">' + esc(x.date ? dstr(x.date, true) : "") + '</span><span>' + esc(x.fact) + tagFlag(x.tag) + '</span></div>').join("") + '</div>';
+}
+function srcWord(t) { const q = Q[t]; return q ? (q.src === "FMP" ? "FMP" : "live") : "close"; }
+function priceLine(t) {
+  const q = Q[t], co = IDX.co[t];
+  if (q) return '<div class="cprice"><b>' + px(q.p) + '</b><span class="' + ((q.chg || 0) >= 0 ? "up" : "down") + '">' + pct(q.chg, 2) + '</span><span>today · ' + (q.src === "FMP" ? "FMP " : "live ") + etTime(q.at) + ' ET</span></div>';
+  const l = (co && co.last) || {};
+  return '<div class="cprice"><b>' + px(l.close) + '</b><span class="' + ((num(l.move) || 0) >= 0 ? "up" : "down") + '">' + pct(l.move, 2) + '</span><span>' + dstr(l.date) + ' close · no live price</span></div>';
+}
+
+/* ---------- side panel ---------- */
+function startCard() {
+  let h = '<div class="sec-k">The eight issues</div><div class="ilist">';
+  for (const c of IDX.order) {
+    const E = IDX.edge[c.id] || {};
+    const top = Object.values(E).filter((e) => num(e.hit) != null).sort((a, b) => a.hit - b.hit).slice(0, 3);
+    h += '<button class="irow" data-lens="' + esc(c.id) + '"><span class="iodds">' + odds(c.odds && c.odds.p) + '</span><span class="iname">' + esc(c.name) + '</span><span class="itop">' + top.map((e) => esc(e.ticker) + " " + pct(e.hit)).join(" · ") + '</span></button>';
+  }
+  h += '</div>';
+  const rk = (M.risk || []).slice().sort((a, b) => a.rank - b.rank).slice(0, 6);
+  const mx = Math.max.apply(null, rk.map((r) => num(r.down) || 0).concat([0.1]));
+  h += blk("Most at risk right now", rk.map((r) => '<button class="hrow" data-co="' + esc(r.ticker) + '"><b class="tk">' + esc(r.ticker) + '</b>' + bar(-(num(r.down) || 0), mx) + '<span class="val">' + pct(-(num(r.down) || 0)) + '</span></button>').join(""));
+  return h;
+}
+function hitRow(e, mx) {
+  const t = e.ticker, fh = fromHere(e.landing, t);
+  const sub = (num(e.landing) != null ? "lands " + px(e.landing) + (fh != null ? " · " + pct(fh) + " from here" : "") : "") + basisShort(e);
+  return '<button class="hrow' + (S.co === t ? " on" : "") + '" data-co="' + esc(t) + '"><b class="tk">' + esc(t) + '</b>' + bar(e.hit, mx) + '<span class="val">' + pct(e.hit) + '</span><span class="sub">' + esc(sub) + '</span></button>';
+}
+function dayOne() {
+  const rows = M.companies.filter((c) => M.day_one[c.ticker]).map((c) => ({ t: c.ticker, d: M.day_one[c.ticker] }))
+    .sort((a, b) => (num(b.d.close_vs_open) || 0) - (num(a.d.close_vs_open) || 0));
+  const mx = Math.max.apply(null, rows.map((r) => Math.abs(num(r.d.close_vs_open) || 0)).concat([0.1]));
+  return rows.map((r) => '<button class="hrow" data-co="' + esc(r.t) + '"><b class="tk">' + esc(r.t) + '</b>' + bar(r.d.close_vs_open, mx) + '<span class="val">' + pct(r.d.close_vs_open, 2) + '</span><span class="sub">' + pct(r.d.move) + ' on the day · opened ' + pct(r.d.gap_pct) + '</span></button>').join("");
+}
+function linkRow(l, self) {
+  const other = l.a === self ? l.b : l.a, oc = IDX.cat[other], worse = l.kind === "compound";
+  return '<div class="lrow"><div class="mpair"><span class="lk ' + (worse ? "down" : "up") + '">' + (worse ? "Worse together" : "Softens") + '</span><button class="lnk" data-lens="' + esc(other) + '">' + esc(oc ? oc.name : other) + '</button></div><p class="ptext">' + esc(l.why) + '</p>' +
+    (l.measured ? '<span class="note">measured ' + corr(l.measured.corr) + ' · ' + esc(l.measured.what || "") + '</span>' : '') + '</div>';
+}
+function catCard(c) {
+  const o = c.odds || {}, E = IDX.edge[c.id] || {};
+  const rows = M.companies.map((co) => E[co.ticker]).filter((e) => e && num(e.hit) != null).sort((a, b) => a.hit - b.hit);
+  const mx = Math.max.apply(null, rows.map((e) => Math.abs(e.hit)).concat([0.1]));
+  let h = '<div class="sec-k">' + esc(kindWord(c.kind)) + '</div><h2>' + esc(c.name) + '</h2>';
+  h += '<div class="odds"><b>' + odds(o.p) + '</b><span>' + esc(o.window || "") + '</span><span class="flag">estimate</span></div>';
+  if (c.summary) h += '<p class="ptext">' + esc(c.summary) + '</p>';
+  if (c.hits) h += blk("Hits first", '<p class="ptext">' + esc(c.hits) + '</p>');
+  h += blk("Who it hits, and how hard", rows.map((e) => hitRow(e, mx)).join("") +
+    (c.kind === "judgment" ? '<span class="note">No clean past day: these numbers are our judgment by group.</span>' : ''));
+  if (c.id === "export_law" && M.day_one) h += blk("Day one, 22 Dec: close against its open", dayOne());
+  const ln = (M.links || []).filter((l) => l.a === c.id || l.b === c.id);
+  if (ln.length) h += blk("Mixes with", ln.map((l) => linkRow(l, c.id)).join(""));
+  if (c.past_days && c.past_days.length) h += blk("Past days used", c.past_days.map((p) => '<div class="pday"><span class="pd">' + dstr(p.date, true) + '</span><span class="ptext">' + esc(p.what) + '</span></div>').join(""));
+  if (c.context_day) h += blk("Context day, not the measure", '<div class="pday"><span class="pd">' + dstr(c.context_day.date, true) + '</span><span class="ptext">' + esc(c.context_day.what) + '</span></div>');
+  const out = c.outside_our_list || {}, ok = Object.keys(out);
+  if (ok.length) h += blk("Outside our list, same days", '<div class="chips">' + ok.map((t) => ({ t, x: out[t] || {} })).sort((a, b) => (num(a.x.hit) || 0) - (num(b.x.hit) || 0))
+    .map((z) => '<span class="chip"><b>' + esc(z.t) + '</b> ' + esc(z.x.name || "") + ' <span class="' + ((num(z.x.hit) || 0) >= 0 ? "up" : "down") + '">' + pct(z.x.hit) + '</span></span>').join("") + '</div>');
+  let why = o.why ? '<p class="ptext">' + esc(o.why) + '</p>' : "";
+  if (c.factor && o.base_rate) {
+    const f = c.factor, b = o.base_rate;
+    why += '<span class="note">' + esc(f.words || f.series) + ': ' + esc(b.n_days) + ' days in ' + esc(b.n_obs) + ' sessions moved more than two standard deviations (one = ' + esc(f.sd) + ' ' + esc(f.unit || "") + ') · source ' + esc(f.source || "") + '</span>';
+  }
+  if (why || (o.sources || []).length) h += blk("Why " + odds(o.p), why + srcLinks(o.sources));
+  const notes = M.brain && M.brain.notes && M.brain.notes[c.id];
+  if (notes && notes.length) h += blk("Our notes", notes.map(noteHTML).join(""));
+  return h;
+}
+function levelRows(co, t) {
+  const L = co.levels || [];
+  if (!L.length) return '<span class="note">None on file.</span>';
+  const p = livePrice(t);
+  const rows = L.map((l) => {
+    let val, d = null, inzone = false, key;
+    if (l.kind === "zone" && num(l.lo) != null && num(l.hi) != null) {
+      val = px(l.lo) + "–" + px(l.hi); key = num(l.hi);
+      if (p != null) { if (p >= l.lo && p <= l.hi) inzone = true; else d = p > l.hi ? (l.hi / p - 1) * 100 : (l.lo / p - 1) * 100; }
+    } else { val = px(l.price); key = num(l.price); d = fromHere(l.price, t); }
+    return { l, val, d, inzone, key: key == null ? -Infinity : key };
+  }).sort((a, b) => b.key - a.key);
+  let h = "", placed = p == null;
+  for (const x of rows) {
+    if (!placed && x.key <= p && !x.inzone) { h += '<div class="lv now"><span class="lvl">Now</span><span class="lvv">' + px(p) + '</span><span class="lvd">' + srcWord(t) + '</span></div>'; placed = true; }
+    h += '<div class="lv"><span class="lvl">' + esc(x.l.label || x.l.kind) + '</span><span class="lvv">' + x.val + '</span><span class="lvd">' + (x.inzone ? "in the zone" : (x.d != null ? pct(x.d) + " from here" : "")) + '</span>' + (x.l.src ? '<span class="lvs">' + esc(x.l.src) + '</span>' : '') + '</div>';
+    if (!placed && x.inzone) { h += '<div class="lv now"><span class="lvl">Now, inside the zone above</span><span class="lvv">' + px(p) + '</span><span class="lvd">' + srcWord(t) + '</span></div>'; placed = true; }
+  }
+  if (!placed) h += '<div class="lv now"><span class="lvl">Now</span><span class="lvv">' + px(p) + '</span><span class="lvd">' + srcWord(t) + '</span></div>';
+  return h;
+}
+function coCard(t) {
+  const co = IDX.co[t], r = IDX.risk[t];
+  let h = '<div class="cohead"><div class="sec-k">' + esc(co.group || "") + '</div><button class="xbtn" data-x="1" aria-label="Close">×</button></div>';
+  h += '<h2>' + esc(co.name || t) + '<span class="ctk">' + esc(t) + '</span></h2>' + priceLine(t);
+  const rows = M.catalysts.map((c) => ({ c, e: (IDX.edge[c.id] || {})[t] })).filter((x) => x.e && num(x.e.hit) != null)
+    .map((x) => Object.assign(x, { w: (num(x.c.odds && x.c.odds.p) || 0) * num(x.e.hit) })).sort((a, b) => a.w - b.w);
+  const mx = Math.max.apply(null, rows.map((x) => Math.abs(num(x.e.hit))).concat([0.1]));
+  h += blk("Every issue on it", rows.map((x) => {
+    const fh = fromHere(x.e.landing, t);
+    return '<button class="hrow wide' + (S.lens === x.c.id ? " on" : "") + '" data-lens="' + esc(x.c.id) + '" data-keep="1"><b class="tk">' + esc(x.c.short) + '</b>' + bar(x.e.hit, mx) + '<span class="val">' + pct(x.e.hit) + '</span><span class="sub">' +
+      odds(x.c.odds && x.c.odds.p) + ' odds' + (num(x.e.landing) != null ? ' · lands ' + px(x.e.landing) + (fh != null ? ' · ' + pct(fh) + ' from here' : '') : '') + esc(basisShort(x.e)) + '</span></button>';
+  }).join(""));
+  h += blk("Our lines", levelRows(co, t));
+  if (r) {
+    h += blk("Risk now · rank " + r.rank + " of " + (M.risk || []).length, '<div class="big"><b class="down">' + pct(-(num(r.down) || 0)) + '</b>' + ((num(r.up) || 0) > 0 ? '<b class="up">' + pct(r.up) + '</b>' : '') + 'odds × past hit, added up</div>' +
+      (r.parts || []).slice(0, 4).map((p) => '<div class="part"><span>' + esc((IDX.cat[p.catalyst] || {}).short || p.catalyst) + '</span><span class="num">' + odds(p.odds) + ' × ' + pct(p.hit) + ' = ' + pct(p.weighted) + '</span></div>').join(""));
+  }
+  if (co.china && num(co.china.share) != null) h += blk("China share of sales", '<div class="big"><b>' + co.china.share.toFixed(1) + '%</b>FY' + esc(co.china.fy || "") + '</div>' + (co.china.note ? '<p class="ptext">' + esc(co.china.note) + '</p>' : ''));
+  if (co.cds && num(co.cds.bp) != null) h += blk("Default swaps", '<div class="big"><b>' + esc(co.cds.bp) + ' bp</b>' + dstr(co.cds.date) + (num(co.cds.bp_two_weeks_before) != null ? ' · was ' + esc(co.cds.bp_two_weeks_before) + ' bp on ' + dstr(co.cds.date_before) : '') + '</div>');
+  const b = co.betas || {};
+  const bk = Object.keys(b).filter((k) => b[k] && num(b[k].raw) != null);
+  if (bk.length) h += blk("How it moves with", bk.map((k) => '<div class="bt"><span>' + esc(b[k].unit || k) + '</span><span class="num">' + pct(b[k].raw, 2) + '<span class="note">beyond the market ' + pct(b[k].beyond_market, 2) + '</span></span></div>').join(""));
+  const cn = M.brain && M.brain.company_notes && M.brain.company_notes[t];
+  if (cn) h += blk("Our notes", noteHTML(Object.assign({}, cn, { name: "" })));
+  if (co.listed_from) h += '<span class="note">Listed from ' + dstr(co.listed_from, true) + ': fewer past days to measure.</span>';
+  return h;
+}
+function renderSide(reset) {
+  const el = $("#side"); if (!el || !IDX) return;
+  const st = el.scrollTop;
+  el.innerHTML = S.co && IDX.co[S.co] ? coCard(S.co) : (IDX.cat[S.lens] ? catCard(IDX.cat[S.lens]) : startCard());
+  el.scrollTop = reset ? 0 : st;
+}
+
+/* ---------- head, lens, legend, stamp ---------- */
+function renderLens() {
+  let h = '<button data-lens="today"' + (S.lens === "today" ? ' class="on"' : '') + '>Today</button>' +
+          '<button data-lens="all"' + (S.lens === "all" ? ' class="on"' : '') + '>All issues</button><span class="sep"></span>';
+  for (const c of IDX.order) h += '<button data-lens="' + esc(c.id) + '"' + (S.lens === c.id ? ' class="on"' : '') + '>' + esc(c.short) + '<b>' + odds(c.odds && c.odds.p) + '</b></button>';
+  $("#lens").innerHTML = h;
+}
+function renderHead() {
+  let k, sub, up, dn, dim;
+  if (S.lens === "today") {
+    k = "01 · Today";
+    sub = Q_STATE === "ok" ? "live move vs the previous close" : dstr(M.as_of) + " close vs the close before";
+    up = "up today"; dn = "down today"; dim = "no live price: " + dstr(M.as_of) + " close";
+  } else if (S.lens === "all") {
+    k = "01 · All eight issues"; sub = "odds × past hit, added up";
+    up = "rises"; dn = "falls"; dim = "";
+  } else {
+    const c = IDX.cat[S.lens];
+    k = "01 · " + c.name; sub = odds(c.odds && c.odds.p) + " " + ((c.odds && c.odds.window) || "") + " · median move on its past days";
+    up = "rose on those days"; dn = "fell on those days"; dim = "borrowed from its group (no bar then)";
+  }
+  $("#mapk").textContent = k; $("#msub").textContent = sub;
+  $("#legend").innerHTML = '<span><i class="sw u"></i>' + esc(up) + '</span><span><i class="sw d"></i>' + esc(dn) + '</span>' +
+    '<span><i class="sw g"></i>fewer dots = smaller · solid = biggest on screen</span>' + (dim ? '<span><i class="sw f"></i>dim = ' + esc(dim) + '</span>' : '') +
+    '<span>tile size = risk across the eight issues</span>';
+}
+function renderStamp() {
+  const n = M.companies.length, w = M.window || {};
+  const live = M.companies.filter((c) => Q[c.ticker] && Q[c.ticker].src !== "FMP").length, fmp = M.companies.filter((c) => Q[c.ticker] && Q[c.ticker].src === "FMP").length;
+  let p;
+  if (Q_STATE === "ok") p = 'Prices <b class="liveok">live ' + etTime(Q_AT) + ' ET</b> · ' + live + ' of ' + n + (fmp ? ' · ' + fmp + ' from FMP' : '');
+  else if (Q_STATE === "asleep") p = Q_AT ? 'Prices <b>paused</b> · last live ' + etTime(Q_AT) + ' ET · chart computers asleep until 03:50 ET' : 'Prices <b>' + dstr(M.as_of) + ' close</b> · live from 03:50 ET on weekdays';
+  else if (Q_AT) p = 'Prices <b>paused</b> · last live ' + etTime(Q_AT) + ' ET';
+  else if (Q_STATE === "fail") p = 'Prices <b>' + dstr(M.as_of) + ' close</b> · live prices paused';
+  else p = 'Prices <b>' + dstr(M.as_of) + ' close</b> · live loading';
+  $("#stamp").innerHTML = p + ' · Odds window <b>' + dstr(w.from) + ' – ' + dstr(w.to, true) + '</b> (' + esc(w.sessions || "?") + ' sessions) · Map built <b>' + etStamp(M.built_at) + '</b>' +
+    (MAP_SRC === "copy" ? ' · <b>saved copy</b>' : '');
+}
+
+/* ---------- lower sections ---------- */
+function renderRisk() {
+  const rows = (M.risk || []).slice().sort((a, b) => a.rank - b.rank);
+  const mx = Math.max.apply(null, rows.map((r) => num(r.down) || 0).concat([0.1]));
+  const el = $("#riskrows");
+  el.style.setProperty("--rows", Math.ceil(rows.length / 2));
+  el.innerHTML = rows.map((r) => {
+    const co = IDX.co[r.ticker] || {}, top = (r.parts || [])[0], q = Q[r.ticker];
+    const live = q ? '<span class="' + ((q.chg || 0) >= 0 ? "up" : "down") + '">' + pct(q.chg, 2) + '</span>'
+                   : '<span class="note" style="margin:0">' + pct(co.last && co.last.move, 2) + '</span>';
+    return '<button class="rrow" data-co="' + esc(r.ticker) + '"><span class="rk num">' + esc(r.rank) + '</span><span class="rname"><b>' + esc(r.ticker) + '</b><small>' + esc(co.name || "") + '</small></span>' +
+      bar(-(num(r.down) || 0), mx) + '<span class="val num">' + pct(-(num(r.down) || 0)) + '</span><span class="rtop">' +
+      (top ? esc((IDX.cat[top.catalyst] || {}).short || top.catalyst) + ' ' + odds(top.odds) + ' × ' + pct(top.hit) : '') + '</span><span class="rlive num">' + live + '</span></button>';
+  }).join("");
+}
+function renderMix() {
+  $("#mixrows").innerHTML = (M.links || []).map((l) => {
+    const a = IDX.cat[l.a], b = IDX.cat[l.b], worse = l.kind === "compound";
+    return '<div class="mrow"><div class="mpair"><button class="lnk" data-lens="' + esc(l.a) + '">' + esc(a ? a.short : l.a) + '</button><span class="lk ' + (worse ? "down" : "up") + '">' + (worse ? "worse together" : "softens") + '</span><button class="lnk" data-lens="' + esc(l.b) + '">' + esc(b ? b.short : l.b) + '</button></div>' +
+      '<p class="ptext">' + esc(l.why) + '</p>' + (l.measured ? '<span class="note">measured ' + corr(l.measured.corr) + ' · ' + esc(l.measured.what || "") + '</span>' : '') + '</div>';
+  }).join("") || '<span class="note">None on file.</span>';
+}
+function renderDates() {
+  const rel = (M.brain && M.brain.releases) || {}, seen = new Set(), out = [];
+  for (const k of Object.keys(rel)) for (const x of (rel[k] || [])) {
+    const m = /(\d{4}-\d{2}-\d{2})/.exec((x && x.next) || ""); if (!m || m[1] < M.as_of) continue;
+    const key = m[1] + "|" + x.name; if (seen.has(key)) continue; seen.add(key);
+    const tm = /(\d{1,2}:\d{2})\s*ET/.exec(x.next || "");
+    out.push({ d: m[1], approx: /^~/.test(x.next || ""), tm: tm ? tm[1] : "", name: x.name, what: x.what, k });
+  }
+  out.sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : (a.tm < b.tm ? -1 : a.tm > b.tm ? 1 : 0));
+  $("#daterows").innerHTML = out.slice(0, 18).map((x) => '<div class="drow"><span class="dd num">' + (x.approx ? "~" : "") + dstr(x.d) + (x.tm ? '<small>' + esc(x.tm) + ' ET</small>' : '') + '</span><span class="dn2"><b>' + esc(x.name) + '</b>' + (x.what ? '<small>' + esc(x.what) + '</small>' : '') + '</span><span class="dk">' + esc(issueLabel(x.k)) + '</span></div>').join("") || '<span class="note">None on file.</span>';
+}
+function renderNotes() {
+  const xs = (M.brain && M.brain.extra_catalysts) || [];
+  $("#morek").textContent = "05 · Our notes also name " + xs.length + " more issues, no odds yet";
+  $("#morerows").innerHTML = xs.map((x) => '<div class="mcard"><b>' + esc(x.name) + '</b>' + (x.plain ? '<p class="ptext">' + esc(x.plain) + '</p>' : '') +
+    (x.numbers || []).slice(0, 2).map((n) => '<div class="nfact"><span class="pd">' + esc(n.date ? dstr(n.date, true) : "") + '</span><span>' + esc(n.fact) + tagFlag(n.tag) + '</span></div>').join("") + '</div>').join("");
+}
+function renderSpecs() {
+  const meth = (M.method || []).map((m) => '<li>' + esc(m) + '</li>').join("");
+  const src = (M.sources || []).map((s) => '<li>' + (s[1] ? '<a href="' + esc(s[1]) + '" target="_blank" rel="noopener">' + esc(s[0]) + '</a>' : esc(s[0])) + '</li>').join("");
+  $("#specbody").innerHTML =
+    '<h3>What this page is</h3><p>The markets session builds the catalyst map: eight issues that could move our AI names before ' + esc(dstr(M.window && M.window.to, true)) + ', and how hard each one hit each name on past days like it. This page shows it in the Hub’s tree-map look, with live prices from the chart service the Hub reads.</p>' +
+    '<h3>Tile size</h3><p>Odds × past hit, added up over the eight issues (the “Most at risk” number), plus 2.5 so the funds stay readable. Bigger tile = more at risk. Sizes do not change when you switch the colour.</p>' +
+    '<h3>Colour</h3><p>The Hub’s one green and one red. More dots = a bigger number; a solid tile = the 85th-percentile number on screen or more. Today = live move vs the previous close, the Hub’s own rule. All issues = odds × past hit, added up. An issue = the median move on that issue’s past days.</p>' +
+    '<h3>Dim tile</h3><p>Today: no live price yet, so it shows the ' + esc(dstr(M.as_of)) + ' close and its move. An issue: the name had no bar on those days and borrows its group’s median.</p>' +
+    '<h3>Landing line and “from here”</h3><p>Landing line = the last close moved by the median low of the past days, where buyers showed up. “From here” = the move from the live price to that line (or to one of our lines).</p>' +
+    '<h3>Live prices</h3><p>Every 15 seconds while the page is open and on screen. The chart computers sleep 21:15–03:50 ET on weekdays and all weekend; a request could wake one and cost money, so the page asks for nothing then. It keeps the last live price and says paused. A name the chart service does not carry (a new listing like Anthropic) is priced by FMP once a minute through the Station’s off-list route; FMP gives the regular-session price, so after 16:00 ET that is the close. A name with no price at all shows its last close, dimmed.</p>' +
+    '<h3>The map file</h3><p>Read from the markets session every 15 minutes (<a href="' + MAP_URL + '" target="_blank" rel="noopener">map.json</a>, its format is written inside it). If it cannot be read, a saved copy beside this page is used and the stamp says “saved copy”.</p>' +
+    '<h3>Screen</h3><p id="screenshare">Measuring …</p>' +
+    '<h3>Method, from the map file</h3><ol>' + meth + '</ol>' +
+    '<h3>Sources</h3><ul>' + src + '</ul>';
+  measureShare();
+}
+function measureShare() {
+  const el = $("#screenshare"), tb = document.querySelector(".treebox"), sd = $("#side"); if (!el || !tb || !sd) return;
+  const A = innerWidth * innerHeight; if (!(A > 0)) return;
+  const a = tb.getBoundingClientRect(), b = sd.getBoundingClientRect();
+  el.textContent = "On this " + innerWidth + " × " + innerHeight + " screen the map takes " + Math.round(a.width * a.height / A * 100) + "% (" + Math.round(a.width) + " × " + Math.round(a.height) + " px) and the side panel " + Math.round(b.width * b.height / A * 100) + "% (" + Math.round(b.width) + " × " + Math.round(b.height) + " px).";
+}
+function renderFoot() {
+  $("#foot").innerHTML = 'Catalyst map by the markets session · ' + (MAP_SRC === "copy" ? 'saved copy' : '<a href="' + MAP_URL + '" target="_blank" rel="noopener">map.json</a>') + ' · notes ' + esc((M.brain && M.brain.version) || "") + ' ' + esc((M.brain && M.brain.built_et) || "") + ' · <a href="https://volume-pulse-pied.vercel.app/map.html" target="_blank" rel="noopener">their first version ↗</a>';
+}
+
+/* ---------- tooltip ---------- */
+function tipText(t) {
+  const co = IDX.co[t], q = Q[t], r = IDX.risk[t], L = [];
+  L.push(t + " · " + (co.name || "") + " · " + (co.group || ""));
+  if (q) L.push("Today " + pct(q.chg, 2) + " · " + px(q.p) + " · " + (q.src === "FMP" ? "FMP " : "live ") + etTime(q.at) + " ET");
+  else if (co.last) L.push(dstr(co.last.date) + " close " + px(co.last.close) + " · " + pct(co.last.move, 2) + " · no live price");
+  if (r) L.push("All eight issues " + pct((num(r.up) || 0) - (num(r.down) || 0)) + " · rank " + r.rank + " of " + (M.risk || []).length);
+  const c = IDX.cat[S.lens];
+  if (c) {
+    const e = (IDX.edge[c.id] || {})[t];
+    if (e) {
+      L.push(c.short + " (" + odds(c.odds && c.odds.p) + "): " + pct(e.hit) + basisWord(e));
+      if (num(e.landing) != null) { const fh = fromHere(e.landing, t); L.push("Lands " + px(e.landing) + (fh != null ? " · " + pct(fh) + " from here" : "")); }
+    }
+  }
+  L.push("Tap for every issue on it");
+  return L.join("\n");
+}
+
+/* ---------- actions ---------- */
+function writeHash() { try { history.replaceState(null, "", "#" + S.lens + (S.co ? "/" + S.co : "")); } catch (e) {} }
+function readHash() {
+  const h = decodeURIComponent(String(location.hash || "").replace(/^#/, "")); if (!h) return;
+  const [l, t] = h.split("/"); if (l) S.lens = l; if (t) S.co = t.toUpperCase();
+}
+function setLens(id, keep) {
+  if (id !== "today" && id !== "all" && !IDX.cat[id]) return;
+  S.lens = id; if (!keep) S.co = null;
+  renderLens(); renderHead(); paint(); renderSide(!keep); writeHash();
+  const on = document.querySelector("#lens button.on"); if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+function selectCo(t, fromList) {
+  if (t && !IDX.co[t]) return;
+  S.co = (!fromList && S.co === t) ? null : t;
+  paint(); renderSide(true); writeHash();
+  if (!fromList && S.co && innerWidth <= 1100) {          /* one column: the card sits under the map, so bring it into view */
+    const sd = $("#side"), r = sd.getBoundingClientRect();
+    if (r.top > innerHeight * 0.75) sd.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  if (fromList && t) {
+    const p = $("#mappanel"), r = p.getBoundingClientRect();
+    if (r.top < 0 || r.top > innerHeight * 0.5) p.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+function setView(v) {
+  S.view = v === "tilt" ? "tilt" : "flat";
+  $("#tree").classList.toggle("tilt", S.view === "tilt");
+  document.querySelectorAll("[data-view]").forEach((b) => b.classList.toggle("on", b.dataset.view === S.view));
+  try { localStorage.setItem("catmap.view", S.view); } catch (e) {}
+}
+
+/* ---------- data ---------- */
+function okMap(j) { return !!(j && Array.isArray(j.catalysts) && Array.isArray(j.companies) && Array.isArray(j.edges) && j.companies.length && j.catalysts.length); }
+async function getJSON(url) { const r = await fetch(url, { cache: "no-store" }); if (!r.ok) throw new Error("http " + r.status); return r.json(); }
+async function loadMap() {
+  let j = null, src = "";
+  try { j = await getJSON(MAP_URL); src = "theirs"; } catch (e) { j = null; }
+  if (!okMap(j)) { try { j = await getJSON(MAP_COPY); src = "copy"; } catch (e) { j = null; } }
+  if (!okMap(j)) {
+    if (!M) $("#tree").innerHTML = '<div class="err">The catalyst map file could not be read. Try again in a minute.</div>';
+    return;
+  }
+  if (M && M.built_at === j.built_at && MAP_SRC === src) return;
+  M = j; MAP_SRC = src; buildIndex();
+  if (S.lens !== "today" && S.lens !== "all" && !IDX.cat[S.lens]) S.lens = "today";
+  if (S.co && !IDX.co[S.co]) S.co = null;
+  renderLens(); renderHead(); layout(true); renderSide(false); renderRisk(); renderMix(); renderDates(); renderNotes(); renderSpecs(); renderStamp(); renderFoot();
+}
+async function pollQuotes() {
+  if (!M || Q_BUSY || document.hidden) return;
+  if (!flyAwake()) {
+    if (Q_STATE !== "asleep") { Q_STATE = "asleep"; paint(); renderHead(); renderSide(false); renderRisk(); renderStamp(); }
+    return;
+  }
+  Q_BUSY = true;
+  const ctl = typeof AbortController === "function" ? new AbortController() : null;
+  const tm = setTimeout(() => { try { if (ctl) ctl.abort(); } catch (e) {} }, QUOTE_TIMEOUT);
+  try {
+    const syms = M.companies.map((c) => c.ticker).join(",");
+    const r = await fetch(CHART_API + "/quotes?symbols=" + encodeURIComponent(syms), { cache: "no-store", signal: ctl ? ctl.signal : undefined });
+    if (!r.ok) throw new Error("http " + r.status);
+    const j = await r.json(), qs = (j && j.quotes) || {};
+    let n = 0;
+    for (const k of Object.keys(qs)) {
+      const q = qs[k], p = num(q && q.price);
+      if (p == null || !(p > 0)) continue;
+      let chg = num(q.change_pct); const prev = num(q.previous_close);
+      if (chg == null && prev) chg = (p / prev - 1) * 100;
+      Q[k] = { p, chg, prev, at: Date.parse(q.price_observation_utc) || Date.now(), src: "live" };
+      n++;
+    }
+    Q_STATE = n ? "ok" : "fail"; if (n) Q_AT = Date.now();
+    const missing = M.companies.map((c) => c.ticker).filter((t) => !(qs[t] && num(qs[t].price) > 0));
+    if (n && missing.length) await pollOff(missing);
+  } catch (e) { Q_STATE = "fail"; }
+  finally { clearTimeout(tm); Q_BUSY = false; }
+  paint(); renderHead(); renderSide(false); renderRisk(); renderStamp();
+}
+
+async function pollOff(list) {
+  if (OFF_BUSY || Date.now() - OFF_AT < OFF_MS) return;
+  OFF_BUSY = true; OFF_AT = Date.now();
+  const ctl = typeof AbortController === "function" ? new AbortController() : null;
+  const tm = setTimeout(() => { try { if (ctl) ctl.abort(); } catch (e) {} }, QUOTE_TIMEOUT);
+  try {
+    const r = await fetch(SB + "/functions/v1/station-offlist?symbols=" + list.slice(0, 5).map(encodeURIComponent).join(","),
+      { headers: { apikey: ANON, Authorization: "Bearer " + ANON }, cache: "no-store", signal: ctl ? ctl.signal : undefined });
+    if (!r.ok) throw new Error("http " + r.status);
+    const j = await r.json(), qs = (j && j.quotes) || {};
+    for (const k of Object.keys(qs)) {
+      const q = qs[k], p = num(q && q.price);
+      if (p == null || !(p > 0)) continue;
+      let chg = num(q.change_pct); const prev = num(q.prev_close);
+      if (chg == null && prev) chg = (p / prev - 1) * 100;
+      Q[k] = { p, chg, prev, at: num(q.ts) ? q.ts * 1000 : (Date.parse(j.at) || Date.now()), src: "FMP" };
+    }
+  } catch (e) { /* keep what we had */ }
+  finally { clearTimeout(tm); OFF_BUSY = false; }
+}
+
+/* ---------- events ---------- */
+const tip = $("#tip");
+const coarse = window.matchMedia ? window.matchMedia("(pointer:coarse)") : { matches: false };
+document.addEventListener("click", (ev) => {
+  const el = ev.target.closest("[data-lens],[data-t],[data-co],[data-x],[data-view]");
+  if (coarse.matches) tip.classList.remove("on");
+  if (!el || !IDX) return;
+  if (el.dataset.view) { setView(el.dataset.view); return; }
+  if (el.dataset.lens) { setLens(el.dataset.lens, !!el.dataset.keep); return; }
+  if (el.dataset.x) { selectCo(null); return; }
+  if (el.dataset.t) { selectCo(el.dataset.t, false); return; }
+  if (el.dataset.co) selectCo(el.dataset.co, true);
+});
+document.addEventListener("keydown", (ev) => {
+  const t = ev.target;
+  if ((ev.key === "Enter" || ev.key === " ") && t && t.classList && t.classList.contains("tile")) { ev.preventDefault(); selectCo(t.dataset.t, false); }
+  else if (ev.key === "Escape" && S.co) selectCo(null);
+});
+document.addEventListener("mousemove", (ev) => {
+  const el = ev.target && ev.target.closest ? ev.target.closest(".tile") : null;
+  if (!el || !IDX || coarse.matches) { tip.classList.remove("on"); return; }
+  tip.textContent = tipText(el.dataset.t);
+  const x = Math.max(8, Math.min(ev.clientX + 14, innerWidth - tip.offsetWidth - 8));
+  const y = Math.max(8, Math.min(ev.clientY + 14, innerHeight - tip.offsetHeight - 8));
+  tip.style.transform = "translate(" + x + "px," + y + "px)"; tip.classList.add("on");
+});
+document.addEventListener("visibilitychange", () => { if (!document.hidden) pollQuotes(); });
+
+async function init() {
+  try { if (localStorage.getItem("catmap.view") === "tilt") S.view = "tilt"; } catch (e) {}
+  readHash();
+  setView(S.view);
+  await loadMap();
+  pollQuotes();
+  setInterval(pollQuotes, QUOTE_MS);
+  setInterval(loadMap, MAP_MS);
+  const tb = $("#tree");
+  if (window.ResizeObserver) new ResizeObserver(() => { layout(false); measureShare(); }).observe(tb);
+  else addEventListener("resize", () => { layout(false); measureShare(); });
+}
+init();
+})();
+</script>
+</body>
+</html>
