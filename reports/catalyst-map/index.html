@@ -78,6 +78,8 @@ section.panel{background:var(--panel);border-radius:6px;padding:16px 16px 14px;m
 .cprice{font-family:var(--mono);font-size:12px;color:var(--ink3);margin:2px 0 4px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
 .cprice b{color:var(--ink);font-size:20px}
 .cprice .up,.cprice .down{font-size:14px;font-weight:700}
+.cprice .ahl{flex-basis:100%}
+.cprice .ahl b{font-size:14px}
 .up{color:var(--bull)} .down{color:var(--bear)}
 .num{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .big{font-family:var(--mono);font-size:13px;color:var(--ink3)}
@@ -242,6 +244,11 @@ const QUOTE_MS = 15000, MAP_MS = 15 * 60 * 1000, QUOTE_TIMEOUT = 9000;
 /* The chart computers sleep outside Mon–Fri 03:50–21:15 ET (the Fly sleep job). A request can wake one,
    so the page asks for no prices then; it keeps the last live price and says so. */
 const AWAKE_FROM = 3 * 60 + 50, AWAKE_TO = 21 * 60 + 15;
+/* The regular session is 09:30–16:00 ET (13:00 on early-close days). After the close the Today move is the close against the
+   close before, and an after-hours print is shown apart; before the open it is the pre-market move, labelled. */
+const REG_OPEN = 9 * 60 + 30, REG_SHUT = 16 * 60;
+const EARLY_CLOSE = { "2026-11-27": 13 * 60, "2026-12-24": 13 * 60, "2027-11-26": 13 * 60 };
+const HOLIDAYS = { "2026-12-25": 1, "2027-01-01": 1, "2027-01-18": 1, "2027-02-15": 1, "2027-03-26": 1, "2027-05-31": 1, "2027-06-18": 1, "2027-07-05": 1, "2027-09-06": 1, "2027-11-25": 1, "2027-12-24": 1 };
 const BULL = "0,255,163", BEAR = "255,45,85";
 const MINUS = "\u2212";
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -249,6 +256,8 @@ const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct
 let M = null, MAP_SRC = "", IDX = null, LAY = "", SCALE = 2;
 const Q = {};
 let Q_AT = 0, Q_STATE = "wait", Q_BUSY = false, OFF_AT = 0, OFF_BUSY = false;
+const REG = {}, REG_TRY = {};      /* the day's regular-session close per name, for the after-hours view */
+let REG_AT = 0, REG_BUSY = false, CUR = { sd: "", ph: "reg" };
 const S = { lens: "today", co: null, view: "flat" };
 let TILES = {};
 
@@ -274,6 +283,22 @@ function dstr(iso, withYear) {
 function etTime(ms) {
   try { return new Date(ms).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }); }
   catch (e) { return ""; }
+}
+function etParts(ms) {
+  try {
+    const p = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date(ms));
+    const g = (k) => (p.find((x) => x.type === k) || {}).value || "";
+    let hh = +g("hour"); if (hh === 24) hh = 0;
+    return { d: g("year") + "-" + g("month") + "-" + g("day"), m: hh * 60 + (+g("minute")) };
+  } catch (e) { return { d: "", m: 0 }; }
+}
+function shutMin(d) { return EARLY_CLOSE[d] || REG_SHUT; }
+/* Which part of its session a price belongs to: pre (before 09:30), reg, or post (after the close). */
+function phaseOf(sd, ms) {
+  const e = etParts(ms);
+  if (!sd || e.d > sd) return "post";
+  if (e.d < sd || e.m < REG_OPEN) return "pre";
+  return e.m >= shutMin(sd) ? "post" : "reg";
 }
 function flyAwake() {
   try {
@@ -306,26 +331,49 @@ function buildIndex() {
 
 /* ---------- values on the map ---------- */
 function livePrice(t) { const q = Q[t]; if (q) return q.p; const c = IDX.co[t]; return c && c.last ? num(c.last.close) : null; }
+function thin(t) { const co = IDX.co[t]; return !!(co && co.thin); }
+/* The Today move. In the session: live vs the previous close. After the close: the close against the close before, so an
+   after-hours print does not change it; the print is kept apart (ah). Before the open: the pre-market move (ph "pre"). */
+function dayOf(t) {
+  const q = Q[t]; if (!q) return null;
+  if (q.src === "live" && q.ph === "post") {
+    const r = REG[t];
+    if (r && r.d === q.sd && r.close > 0) {
+      const v = q.prev ? (r.close / q.prev - 1) * 100 : q.chg;
+      return { v, p: r.close, ph: "post", ah: (q.p / r.close - 1) * 100, ahp: q.p, rsrc: r.src };
+    }
+    return { v: q.chg, p: q.p, ph: "mixed" };
+  }
+  return { v: q.chg, p: q.p, ph: q.src === "FMP" ? (q.ph === "post" ? "close" : "reg") : q.ph };
+}
+/* A price from an older session than most names show (no trade yet in today's session). */
+function stale(t) { const q = Q[t]; return !!(q && CUR.sd && q.sd && q.sd < CUR.sd); }
 function lensVal(t) {
   if (S.lens === "today") {
-    const q = Q[t]; if (q && q.chg != null) return q.chg;
+    const d = dayOf(t); if (d && d.v != null) return d.v;
     const c = IDX.co[t]; return c && c.last ? num(c.last.move) : null;
   }
   if (S.lens === "all") { const r = IDX.risk[t]; return r ? (num(r.up) || 0) - (num(r.down) || 0) : null; }
   const e = (IDX.edge[S.lens] || {})[t]; return e ? num(e.hit) : null;
 }
 function isDim(t) {
-  if (S.lens === "today") return !(Q[t] && Q[t].chg != null);
+  if (S.lens === "today") { const d = dayOf(t); return !(d && d.v != null) || stale(t); }
   if (S.lens === "all") return false;
-  const e = (IDX.edge[S.lens] || {})[t]; return !e || e.basis === "group" || e.basis === "all";
+  const e = (IDX.edge[S.lens] || {})[t]; return !e || e.basis === "group" || e.basis === "all" || thin(t);
 }
 function noDay(t, id) { const co = IDX.co[t]; return !!(co && (co.no_past_day || []).includes(id)); }
 function judgment(t, id) { const co = IDX.co[t]; return co ? (co.judgments || []).find((j) => j && j.catalyst === id) || null : null; }
+/* Third line of a tile: the first of these that fits. */
 function subLine(t) {
-  if (S.lens === "today" || S.lens === "all") return px(livePrice(t));
+  if (S.lens === "today") {
+    const d = dayOf(t);
+    if (d && d.ph === "post" && Math.abs(d.ah) >= 0.05) return [px(d.p) + " · AH " + pct(d.ah), px(d.p)];
+    return [px(d ? d.p : livePrice(t))];
+  }
+  if (S.lens === "all") return [px(livePrice(t))];
   const e = (IDX.edge[S.lens] || {})[t];
-  if (!e) return judgment(t, S.lens) ? "two-sided call" : noDay(t, S.lens) ? "no past day" : "";
-  return num(e.landing) != null ? "lands " + px(e.landing) : "";
+  if (!e) return [judgment(t, S.lens) ? "two-sided call" : noDay(t, S.lens) ? "no past day" : ""];
+  return [num(e.landing) != null ? "lands " + px(e.landing) : ""];
 }
 function fromHere(level, t) {
   const p = livePrice(t); level = num(level);
@@ -464,9 +512,10 @@ function paint() {
     const r = v == null ? 0 : Math.min(1, Math.abs(v) / SCALE);
     T.el.style.setProperty("--z", (3 + Math.pow(r, 0.7) * 44).toFixed(1));
     T.v.textContent = pct(v);
-    const sub = subLine(c.ticker);
-    T.s.textContent = sub;
-    T.s.hidden = !(T.n >= 3 && sub && sub.length * 11 * CW + PADW <= T.w);
+    const subs = subLine(c.ticker).filter(Boolean);
+    const fit = subs.find((x) => x.length * 11 * CW + PADW <= T.w) || "";
+    T.s.textContent = fit || subs[0] || "";
+    T.s.hidden = !(T.n >= 3 && fit);
   }
 }
 
@@ -505,12 +554,24 @@ function noteHTML(n) {
   return '<div class="nt">' + (n.name ? '<b>' + esc(n.name) + '</b>' : '') + (n.plain ? '<p class="ptext">' + esc(n.plain) + '</p>' : '') +
     (n.numbers || []).slice(0, 4).map((x) => '<div class="nfact"><span class="pd">' + esc(x.date ? dstr(x.date, true) : "") + '</span><span>' + esc(x.fact) + tagFlag(x.tag) + '</span></div>').join("") + '</div>';
 }
-function srcWord(t) { const q = Q[t]; return q ? (q.src === "FMP" ? "FMP" : "live") : "close"; }
+function srcWord(t) {
+  const q = Q[t]; if (!q) return "close"; if (q.src === "FMP") return "FMP";
+  return q.ph === "post" ? "after hours" : q.ph === "pre" ? "pre-market" : "live";
+}
+function upDn(v) { return (num(v) || 0) >= 0 ? "up" : "down"; }
 function priceLine(t) {
-  const q = Q[t], co = IDX.co[t];
-  if (q) return '<div class="cprice"><b>' + px(q.p) + '</b><span class="' + ((q.chg || 0) >= 0 ? "up" : "down") + '">' + pct(q.chg, 2) + '</span><span>today · ' + (q.src === "FMP" ? "FMP " : "live ") + etTime(q.at) + ' ET</span></div>';
+  const q = Q[t], co = IDX.co[t], d = dayOf(t);
+  if (q && d) {
+    let h = '<div class="cprice"><b>' + px(d.p) + '</b><span class="' + upDn(d.v) + '">' + pct(d.v, 2) + '</span>';
+    if (d.ph === "post") h += '<span>' + dstr(q.sd) + ' close' + (d.rsrc === "FMP" ? ' · FMP' : '') + '</span><span class="ahl">After hours <b>' + px(d.ahp) + '</b> <span class="' + upDn(d.ah) + '">' + pct(d.ah, 2) + '</span> · ' + etTime(q.at) + ' ET</span>';
+    else if (d.ph === "mixed") h += '<span>live ' + etTime(q.at) + ' ET · includes after hours</span>';
+    else if (d.ph === "pre") h += '<span>pre-market · live ' + etTime(q.at) + ' ET</span>';
+    else if (d.ph === "close") h += '<span>' + dstr(q.sd) + ' close · FMP</span>';
+    else h += '<span>today · ' + (q.src === "FMP" ? "FMP " : "live ") + etTime(q.at) + ' ET</span>';
+    return h + '</div>';
+  }
   const l = (co && co.last) || {};
-  return '<div class="cprice"><b>' + px(l.close) + '</b><span class="' + ((num(l.move) || 0) >= 0 ? "up" : "down") + '">' + pct(l.move, 2) + '</span><span>' + dstr(l.date) + ' close · no live price</span></div>';
+  return '<div class="cprice"><b>' + px(l.close) + '</b><span class="' + upDn(l.move) + '">' + pct(l.move, 2) + '</span><span>' + dstr(l.date) + ' close · no live price</span></div>';
 }
 
 /* ---------- side panel ---------- */
@@ -518,7 +579,7 @@ function startCard() {
   let h = '<div class="sec-k">The eight issues</div><div class="ilist">';
   for (const c of IDX.order) {
     const E = IDX.edge[c.id] || {};
-    const top = Object.values(E).filter((e) => num(e.hit) != null).sort((a, b) => a.hit - b.hit).slice(0, 3);
+    const top = Object.values(E).filter((e) => num(e.hit) != null && !thin(e.ticker)).sort((a, b) => a.hit - b.hit).slice(0, 3);
     h += '<button class="irow" data-lens="' + esc(c.id) + '"><span class="iodds">' + odds(c.odds && c.odds.p) + '</span><span class="iname">' + esc(c.name) + '</span><span class="itop">' + top.map((e) => esc(e.ticker) + " " + pct(e.hit)).join(" · ") + '</span></button>';
   }
   h += '</div>';
@@ -534,7 +595,8 @@ function judgRow(who, j) {
 }
 function hitRow(e, mx) {
   const t = e.ticker, fh = fromHere(e.landing, t);
-  const sub = (num(e.landing) != null ? "lands " + px(e.landing) + (fh != null ? " · " + pct(fh) + " from here" : "") : "") + basisShort(e);
+  const sub = (num(e.landing) != null ? "lands " + px(e.landing) + (fh != null ? " · " + pct(fh) + " from here" : "") : "") + basisShort(e) +
+    (thin(t) ? " · thin data, " + (e.n || "?") + " past day" + (e.n === 1 ? "" : "s") : "");
   return '<button class="hrow' + (S.co === t ? " on" : "") + '" data-co="' + esc(t) + '"><b class="tk">' + esc(t) + '</b>' + bar(e.hit, mx) + '<span class="val">' + pct(e.hit) + '</span><span class="sub">' + esc(sub) + '</span></button>';
 }
 function dayOne() {
@@ -550,8 +612,9 @@ function linkRow(l, self) {
 }
 function catCard(c) {
   const o = c.odds || {}, E = IDX.edge[c.id] || {};
-  const rows = M.companies.map((co) => E[co.ticker]).filter((e) => e && num(e.hit) != null).sort((a, b) => a.hit - b.hit);
-  const mx = Math.max.apply(null, rows.map((e) => Math.abs(e.hit)).concat([0.1]));
+  const all = M.companies.map((co) => E[co.ticker]).filter((e) => e && num(e.hit) != null);
+  const rows = all.filter((e) => !thin(e.ticker)).sort((a, b) => a.hit - b.hit), thinRows = all.filter((e) => thin(e.ticker));
+  const mx = Math.max.apply(null, all.map((e) => Math.abs(e.hit)).concat([0.1]));
   let h = '<div class="sec-k">' + esc(kindWord(c.kind)) + '</div><h2>' + esc(c.name) + '</h2>';
   h += '<div class="odds"><b>' + odds(o.p) + '</b><span>' + esc(o.window || "") + '</span><span class="flag">estimate</span></div>';
   if (c.summary) h += '<p class="ptext">' + esc(c.summary) + '</p>';
@@ -559,6 +622,7 @@ function catCard(c) {
   const jx = M.companies.filter((co) => !E[co.ticker] && judgment(co.ticker, c.id)).map((co) => ({ co, j: judgment(co.ticker, c.id) }));
   const nd = M.companies.filter((co) => !E[co.ticker] && !judgment(co.ticker, c.id) && noDay(co.ticker, c.id));
   h += blk("Who it hits, and how hard", rows.map((e) => hitRow(e, mx)).join("") +
+    (thinRows.length ? '<span class="note">Thin data, not ranked: a new listing, too few past days to rank.</span>' + thinRows.map((e) => hitRow(e, mx)).join("") : '') +
     (c.kind === "judgment" ? '<span class="note">No clean past day: these numbers are our judgment by group.</span>' : '') +
     jx.map((x) => judgRow(x.co.name || x.co.ticker, x.j)).join("") +
     (nd.length ? '<span class="note">No past day since listing: ' + nd.map((co) => esc((co.name || co.ticker) + " (listed " + dstr(co.listed_from, true) + ")")).join(", ") + '.</span>' : ''));
@@ -651,27 +715,41 @@ function renderHead() {
   let k, sub, up, dn, dim;
   if (S.lens === "today") {
     k = "01 · Today";
-    sub = Q_STATE === "ok" ? "live move vs the previous close" : dstr(M.as_of) + " close vs the close before";
-    up = "up today"; dn = "down today"; dim = "no live price: " + dstr(M.as_of) + " close";
+    const ph = dayPhase();
+    sub = !Q_AT ? dstr(M.as_of) + " close vs the close before"
+      : ph === "post" ? "the day’s move: " + dstr(CUR.sd) + " close vs the close before · after hours shown apart"
+      : ph === "mixed" ? "live move vs the previous close, after-hours prints included"
+      : ph === "pre" ? "pre-market move vs the previous close"
+      : "live move vs the previous close";
+    up = "up today"; dn = "down today"; dim = Q_AT ? "no trade yet this session: its last close" : "no live price: " + dstr(M.as_of) + " close";
   } else if (S.lens === "all") {
     k = "01 · All eight issues"; sub = "odds × past hit, added up";
     up = "rises"; dn = "falls"; dim = "";
   } else {
     const c = IDX.cat[S.lens];
     k = "01 · " + c.name; sub = odds(c.odds && c.odds.p) + " " + ((c.odds && c.odds.window) || "") + " · median move on its past days";
-    up = "rose on those days"; dn = "fell on those days"; dim = "borrowed from its group, or no past day since it listed";
+    up = "rose on those days"; dn = "fell on those days"; dim = "borrowed from its group, no past day since it listed, or thin data";
   }
   $("#mapk").textContent = k; $("#msub").textContent = sub;
   $("#legend").innerHTML = '<span><i class="sw u"></i>' + esc(up) + '</span><span><i class="sw d"></i>' + esc(dn) + '</span>' +
     '<span><i class="sw g"></i>fewer dots = smaller · solid = biggest on screen</span>' + (dim ? '<span><i class="sw f"></i>dim = ' + esc(dim) + '</span>' : '') +
     '<span>tile size = risk across the eight issues</span>';
 }
+/* What the Today colour means right now, from the names in today's session. */
+function dayPhase() {
+  if (!Q_AT || !CUR.sd) return "";
+  if (CUR.ph !== "post") return CUR.ph;
+  let post = 0, mixed = 0;
+  M.companies.forEach((c) => { const d = dayOf(c.ticker); if (d && d.ph === "post") post++; else if (d && d.ph === "mixed") mixed++; });
+  return post >= mixed ? "post" : "mixed";
+}
 function renderStamp() {
   const n = M.companies.length, w = M.window || {};
   const live = M.companies.filter((c) => Q[c.ticker] && Q[c.ticker].src !== "FMP").length, fmp = M.companies.filter((c) => Q[c.ticker] && Q[c.ticker].src === "FMP").length;
   let p;
-  if (Q_STATE === "ok") p = 'Prices <b class="liveok">live ' + etTime(Q_AT) + ' ET</b> · ' + live + ' of ' + n + (fmp ? ' · ' + fmp + ' from FMP' : '');
-  else if (Q_STATE === "asleep") p = Q_AT ? 'Prices <b>paused</b> · last live ' + etTime(Q_AT) + ' ET · chart computers asleep until 03:50 ET' : 'Prices <b>' + dstr(M.as_of) + ' close</b> · live from 03:50 ET on weekdays';
+  const ph = dayPhase(), close = ph === "post" ? 'Day’s move to the <b>' + dstr(CUR.sd) + ' close</b> · after hours ' : '';
+  if (Q_STATE === "ok") p = (close || (ph === "pre" ? 'Prices pre-market ' : 'Prices ')) + '<b class="liveok">live ' + etTime(Q_AT) + ' ET</b> · ' + live + ' of ' + n + (fmp ? ' · ' + fmp + ' from FMP' : '');
+  else if (Q_STATE === "asleep") p = Q_AT ? (close || 'Prices ') + '<b>paused</b> · last live ' + etTime(Q_AT) + ' ET · chart computers asleep until 03:50 ET' : 'Prices <b>' + dstr(M.as_of) + ' close</b> · live from 03:50 ET on weekdays';
   else if (Q_AT) p = 'Prices <b>paused</b> · last live ' + etTime(Q_AT) + ' ET';
   else if (Q_STATE === "fail") p = 'Prices <b>' + dstr(M.as_of) + ' close</b> · live prices paused';
   else p = 'Prices <b>' + dstr(M.as_of) + ' close</b> · live loading';
@@ -686,10 +764,10 @@ function renderRisk() {
   const el = $("#riskrows");
   el.style.setProperty("--rows", Math.ceil(rows.length / 2));
   el.innerHTML = rows.map((r) => {
-    const co = IDX.co[r.ticker] || {}, top = (r.parts || [])[0], q = Q[r.ticker];
-    const live = q ? '<span class="' + ((q.chg || 0) >= 0 ? "up" : "down") + '">' + pct(q.chg, 2) + '</span>'
-                   : '<span class="note" style="margin:0">' + pct(co.last && co.last.move, 2) + '</span>';
-    return '<button class="rrow" data-co="' + esc(r.ticker) + '"><span class="rk num">' + esc(r.rank) + '</span><span class="rname"><b>' + esc(r.ticker) + '</b><small>' + esc(co.name || "") + '</small></span>' +
+    const co = IDX.co[r.ticker] || {}, top = (r.parts || [])[0], d = dayOf(r.ticker);
+    const live = d && d.v != null && !stale(r.ticker) ? '<span class="' + upDn(d.v) + '">' + pct(d.v, 2) + '</span>'
+                   : '<span class="note" style="margin:0">' + pct(d && d.v != null ? d.v : co.last && co.last.move, 2) + '</span>';
+    return '<button class="rrow" data-co="' + esc(r.ticker) + '"><span class="rk num">' + esc(r.rank) + '</span><span class="rname"><b>' + esc(r.ticker) + '</b><small>' + esc((co.name || "") + (co.thin ? " · thin data" : "")) + '</small></span>' +
       bar(-(num(r.down) || 0), mx) + '<span class="val num">' + pct(-(num(r.down) || 0)) + '</span><span class="rtop">' +
       (top ? esc((IDX.cat[top.catalyst] || {}).short || top.catalyst) + ' ' + odds(top.odds) + ' × ' + pct(top.hit) : '') + '</span><span class="rlive num">' + live + '</span></button>';
   }).join("");
@@ -724,10 +802,11 @@ function renderSpecs() {
   $("#specbody").innerHTML =
     '<h3>What this page is</h3><p>The markets session builds the catalyst map: eight issues that could move our AI names before ' + esc(dstr(M.window && M.window.to, true)) + ', and how hard each one hit each name on past days like it. This page shows it in the Hub’s tree-map look, with live prices from the chart service the Hub reads.</p>' +
     '<h3>Tile size</h3><p>Odds × past hit, added up over the eight issues (the “Most at risk” number), plus 2.5 so the funds stay readable. Bigger tile = more at risk. Sizes do not change when you switch the colour.</p>' +
-    '<h3>Colour</h3><p>The Hub’s one green and one red. More dots = a bigger number; a solid tile = the 85th-percentile number on screen or more. Today = live move vs the previous close, the Hub’s own rule. All issues = odds × past hit, added up. An issue = the median move on that issue’s past days.</p>' +
-    '<h3>Dim tile</h3><p>Today: no live price yet, so it shows the ' + esc(dstr(M.as_of)) + ' close and its move. An issue: the name had no bar on those days and borrows its group’s median.</p>' +
+    '<h3>Colour</h3><p>The Hub’s one green and one red. More dots = a bigger number; a solid tile = the 85th-percentile number on screen or more. Today = in the session, the live move vs the previous close (the Hub’s own rule); after the close, the day’s move (the close vs the close before), with any after-hours print shown apart (“AH” on the tile, “After hours” on the card); before the open, the pre-market move, labelled. All issues = odds × past hit, added up. An issue = the median move on that issue’s past days.</p>' +
+    '<h3>Dim tile</h3><p>Today: no trade yet in this session (or no live price at all), so it shows its last close and that day’s move. An issue: the name had no bar on those days and borrows its group’s median, or its number rests on thin data.</p>' +
+    '<h3>Thin data</h3><p>A name with few sessions of history (the map file marks it thin; now Anthropic, listed 19 Nov 2026) is left out of each issue’s top three, set apart below the ranked names in an issue’s list, dimmed on the issue views and tagged “thin data”, as on the markets session’s own page.</p>' +
     '<h3>Landing line and “from here”</h3><p>Landing line = the last close moved by the median low of the past days, where buyers showed up. “From here” = the move from the live price to that line (or to one of our lines).</p>' +
-    '<h3>Live prices</h3><p>Every 15 seconds while the page is open and on screen. The chart computers sleep 21:15–03:50 ET on weekdays and all weekend; a request could wake one and cost money, so the page asks for nothing then. It keeps the last live price and says paused. A name the chart service does not carry (a new listing like Anthropic) is priced by FMP once a minute through the Station’s off-list route; FMP gives the regular-session price, so after 16:00 ET that is the close. A name with no price at all shows its last close, dimmed.</p>' +
+    '<h3>Live prices</h3><p>Every 15 seconds while the page is open and on screen. The chart computers sleep 21:15–03:50 ET on weekdays and all weekend; a request could wake one and cost money, so the page asks for nothing then. It keeps the last live price and says paused. A name the chart service does not carry (a new listing like Anthropic) is priced by FMP through the Station’s off-list route, once a minute while the market is open; FMP gives regular-session prices only, so outside the session the page does not ask. After the close the day’s close comes from the chart service when it has the day’s bar, else from the markets session’s map file when it was built after that close, else from FMP’s last regular-session price (5 names a call, once an evening), which can differ from the official closing auction by a few cents. A name with no price at all shows its last close, dimmed.</p>' +
     '<h3>The map file</h3><p>Read from the markets session every 15 minutes (<a href="' + MAP_URL + '" target="_blank" rel="noopener">map.json</a>, its format is written inside it). If it cannot be read, a saved copy beside this page is used and the stamp says “saved copy”.</p>' +
     '<h3>Screen</h3><p id="screenshare">Measuring …</p>' +
     '<h3>Method, from the map file</h3><ol>' + meth + '</ol>' +
@@ -748,9 +827,17 @@ function renderFoot() {
 function tipText(t) {
   const co = IDX.co[t], q = Q[t], r = IDX.risk[t], L = [];
   L.push(t + " · " + (co.name || "") + " · " + (co.group || ""));
-  if (q) L.push("Today " + pct(q.chg, 2) + " · " + px(q.p) + " · " + (q.src === "FMP" ? "FMP " : "live ") + etTime(q.at) + " ET");
+  const d = dayOf(t);
+  if (q && d) {
+    if (d.ph === "post") L.push(dstr(q.sd) + " close " + px(d.p) + " · " + pct(d.v, 2) + " on the day" + (d.rsrc === "FMP" ? " (FMP)" : ""), "After hours " + px(d.ahp) + " · " + pct(d.ah, 2) + " · " + etTime(q.at) + " ET");
+    else if (d.ph === "mixed") L.push("Live " + pct(d.v, 2) + " · " + px(d.p) + " · includes after hours · " + etTime(q.at) + " ET");
+    else if (d.ph === "pre") L.push("Pre-market " + pct(d.v, 2) + " · " + px(d.p) + " · " + etTime(q.at) + " ET");
+    else if (d.ph === "close") L.push(dstr(q.sd) + " close " + px(d.p) + " · " + pct(d.v, 2) + " · FMP");
+    else L.push("Today " + pct(d.v, 2) + " · " + px(d.p) + " · " + (q.src === "FMP" ? "FMP " : "live ") + etTime(q.at) + " ET");
+  }
   else if (co.last) L.push(dstr(co.last.date) + " close " + px(co.last.close) + " · " + pct(co.last.move, 2) + " · no live price");
   if (r) L.push("All eight issues " + pct((num(r.up) || 0) - (num(r.down) || 0)) + " · rank " + r.rank + " of " + (M.risk || []).length);
+  if (co.thin) L.push("Thin data: listed " + dstr(co.thin.since || co.listed_from, true) + ", " + (co.thin.sessions || "few") + " sessions of bars");
   const c = IDX.cat[S.lens];
   if (c) {
     const e = (IDX.edge[c.id] || {})[t];
@@ -836,36 +923,91 @@ async function pollQuotes() {
       if (p == null || !(p > 0)) continue;
       let chg = num(q.change_pct); const prev = num(q.previous_close);
       if (chg == null && prev) chg = (p / prev - 1) * 100;
-      Q[k] = { p, chg, prev, at: Date.parse(q.price_observation_utc) || Date.now(), src: "live" };
+      const at = Date.parse(q.price_observation_utc) || Date.now();
+      const sd = String(q.price_session_et || "").slice(0, 10) || etParts(at).d, ph = phaseOf(sd, at);
+      const tsc = num(q.today_session_close);
+      if (ph === "post" && tsc > 0 && String(q.today_session_et || "").slice(0, 10) === sd && q.today_session_close_state !== "ABSENT") REG[k] = { d: sd, close: tsc, src: "chart" };
+      Q[k] = { p, chg, prev, at, sd, ph, src: "live" };
       n++;
     }
     Q_STATE = n ? "ok" : "fail"; if (n) Q_AT = Date.now();
+    setCur();
     const missing = M.companies.map((c) => c.ticker).filter((t) => !(qs[t] && num(qs[t].price) > 0));
     if (n && missing.length) await pollOff(missing);
+    if (n) await pollReg();
   } catch (e) { Q_STATE = "fail"; }
   finally { clearTimeout(tm); Q_BUSY = false; }
   paint(); renderHead(); renderSide(false); renderRisk(); renderStamp();
 }
 
-async function pollOff(list) {
-  if (OFF_BUSY || Date.now() - OFF_AT < OFF_MS) return;
-  OFF_BUSY = true; OFF_AT = Date.now();
+function setCur() {
+  const qs = Object.values(Q).filter((q) => q.src === "live" && q.sd);
+  if (!qs.length) return;
+  const sd = qs.reduce((a, q) => (q.sd > a ? q.sd : a), ""), c = { pre: 0, reg: 0, post: 0 };
+  qs.forEach((q) => { if (q.sd === sd) c[q.ph]++; });
+  CUR = { sd, ph: c.post >= c.reg && c.post >= c.pre ? "post" : c.pre > c.reg ? "pre" : "reg" };
+}
+/* One call to the Station's off-list function: FMP quotes for at most 5 names. */
+async function offFetch(list) {
   const ctl = typeof AbortController === "function" ? new AbortController() : null;
   const tm = setTimeout(() => { try { if (ctl) ctl.abort(); } catch (e) {} }, QUOTE_TIMEOUT);
   try {
     const r = await fetch(SB + "/functions/v1/station-offlist?symbols=" + list.slice(0, 5).map(encodeURIComponent).join(","),
       { headers: { apikey: ANON, Authorization: "Bearer " + ANON }, cache: "no-store", signal: ctl ? ctl.signal : undefined });
     if (!r.ok) throw new Error("http " + r.status);
-    const j = await r.json(), qs = (j && j.quotes) || {};
-    for (const k of Object.keys(qs)) {
-      const q = qs[k], p = num(q && q.price);
-      if (p == null || !(p > 0)) continue;
-      let chg = num(q.change_pct); const prev = num(q.prev_close);
-      if (chg == null && prev) chg = (p / prev - 1) * 100;
-      Q[k] = { p, chg, prev, at: num(q.ts) ? q.ts * 1000 : (Date.parse(j.at) || Date.now()), src: "FMP" };
+    const j = await r.json();
+    return { qs: (j && j.quotes) || {}, at: Date.parse(j && j.at) || Date.now() };
+  } finally { clearTimeout(tm); }
+}
+/* FMP gives regular-session prices only, so the off-list names are asked for once on load and then only while the market
+   is open (to 5 minutes after the close); outside that their price cannot change. */
+async function pollOff(list) {
+  if (OFF_BUSY || Date.now() - OFF_AT < OFF_MS) return;
+  const e = etParts(Date.now()), open = !HOLIDAYS[e.d] && e.m >= REG_OPEN && e.m <= shutMin(e.d) + 5;
+  const want = list.filter((t) => !Q[t] || (open && !(Q[t].sd === e.d && Q[t].ph === "post")));
+  if (!want.length) return;
+  OFF_BUSY = true; OFF_AT = Date.now();
+  try {
+    for (let i = 0; i < want.length; i += 5) {
+      const { qs, at } = await offFetch(want.slice(i, i + 5));
+      for (const k of Object.keys(qs)) {
+        const q = qs[k], p = num(q && q.price);
+        if (p == null || !(p > 0)) continue;
+        let chg = num(q.change_pct); const prev = num(q.prev_close);
+        if (chg == null && prev) chg = (p / prev - 1) * 100;
+        const ms = num(q.ts) ? q.ts * 1000 : at, sd = etParts(ms).d;
+        Q[k] = { p, chg, prev, at: ms, sd, ph: phaseOf(sd, ms) === "post" ? "post" : "reg", src: "FMP" };
+      }
     }
-  } catch (e) { /* keep what we had */ }
-  finally { clearTimeout(tm); OFF_BUSY = false; }
+  } catch (err) { /* keep what we had */ }
+  finally { OFF_BUSY = false; }
+}
+/* After the close, the day's move needs the day's close: the chart service's own bar for the day when it has it, else the
+   markets session's map file when it was built after that close, else FMP's last regular-session price (5 names a call,
+   once an evening, at most 3 tries a name). Until then the tile shows the live move, labelled as including after hours. */
+async function pollReg() {
+  if (REG_BUSY || Date.now() - REG_AT < OFF_MS) return;
+  const now = etParts(Date.now()), b = etParts(Date.parse(M.built_at) || 0);
+  const need = M.companies.map((c) => c.ticker).filter((t) => {
+    const q = Q[t]; if (!q || q.src !== "live" || q.ph !== "post" || (REG[t] && REG[t].d === q.sd)) return false;
+    const co = IDX.co[t], l = co && co.last;
+    if (l && l.date === q.sd && num(l.close) > 0 && (b.d > q.sd || (b.d === q.sd && b.m >= shutMin(q.sd) + 10))) { REG[t] = { d: q.sd, close: num(l.close), src: "map" }; return false; }
+    return (REG_TRY[t + q.sd] || 0) < 3 && (now.d > q.sd || now.m >= shutMin(q.sd) + 5);
+  });
+  if (!need.length) return;
+  REG_BUSY = true; REG_AT = Date.now();
+  try {
+    for (let i = 0; i < need.length; i += 5) {
+      const part = need.slice(i, i + 5);
+      part.forEach((t) => { REG_TRY[t + Q[t].sd] = (REG_TRY[t + Q[t].sd] || 0) + 1; });
+      const { qs } = await offFetch(part);
+      for (const k of Object.keys(qs)) {
+        const q = qs[k], p = num(q && q.price), ms = num(q && q.ts) ? q.ts * 1000 : 0, lq = Q[k];
+        if (p > 0 && ms && lq && etParts(ms).d === lq.sd) REG[k] = { d: lq.sd, close: p, src: "FMP" };
+      }
+    }
+  } catch (err) { /* keep the live move, labelled */ }
+  finally { REG_BUSY = false; }
 }
 
 /* ---------- events ---------- */
