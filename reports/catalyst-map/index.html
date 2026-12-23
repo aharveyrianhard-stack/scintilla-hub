@@ -118,6 +118,9 @@ section.panel{background:var(--panel);border-radius:6px;padding:16px 16px 14px;m
 .lvv{font-family:var(--mono);font-size:12px;color:var(--ink);white-space:nowrap}
 .lvd{font-family:var(--mono);font-size:11px;color:var(--ink3);text-align:right;white-space:nowrap}
 .lvs{grid-column:1 / 4;font-family:var(--mono);font-size:11px;color:var(--dim);margin-top:-2px}
+.lvw{grid-column:1 / 4;font-size:12.5px;color:var(--ink3);line-height:1.4}
+.jrow{padding:6px 0 4px}
+.jrow .ptext{margin-top:2px}
 .lv.now{background:rgba(0,212,255,.07);border-radius:3px;padding:4px 6px;border-top:0}
 .lv.now .lvl,.lv.now .lvv{color:var(--crk);font-weight:700}
 .part,.bt{display:flex;justify-content:space-between;gap:10px;font-size:13px;color:var(--ink2);padding:2px 0}
@@ -314,12 +317,15 @@ function lensVal(t) {
 function isDim(t) {
   if (S.lens === "today") return !(Q[t] && Q[t].chg != null);
   if (S.lens === "all") return false;
-  const e = (IDX.edge[S.lens] || {})[t]; return !!(e && (e.basis === "group" || e.basis === "all"));
+  const e = (IDX.edge[S.lens] || {})[t]; return !e || e.basis === "group" || e.basis === "all";
 }
+function noDay(t, id) { const co = IDX.co[t]; return !!(co && (co.no_past_day || []).includes(id)); }
+function judgment(t, id) { const co = IDX.co[t]; return co ? (co.judgments || []).find((j) => j && j.catalyst === id) || null : null; }
 function subLine(t) {
   if (S.lens === "today" || S.lens === "all") return px(livePrice(t));
   const e = (IDX.edge[S.lens] || {})[t];
-  return e && num(e.landing) != null ? "lands " + px(e.landing) : "";
+  if (!e) return judgment(t, S.lens) ? "two-sided call" : noDay(t, S.lens) ? "no past day" : "";
+  return num(e.landing) != null ? "lands " + px(e.landing) : "";
 }
 function fromHere(level, t) {
   const p = livePrice(t); level = num(level);
@@ -521,6 +527,11 @@ function startCard() {
   h += blk("Most at risk right now", rk.map((r) => '<button class="hrow" data-co="' + esc(r.ticker) + '"><b class="tk">' + esc(r.ticker) + '</b>' + bar(-(num(r.down) || 0), mx) + '<span class="val">' + pct(-(num(r.down) || 0)) + '</span></button>').join(""));
   return h;
 }
+function judgRow(who, j) {
+  return '<div class="jrow"><b>' + esc(who) + '</b><span class="flag">two-sided · no number</span>' +
+    (j.help ? '<p class="ptext"><span class="up">Helps</span> ' + esc(j.help) + '</p>' : '') +
+    (j.hurt ? '<p class="ptext"><span class="down">Hurts</span> ' + esc(j.hurt) + '</p>' : '') + '</div>';
+}
 function hitRow(e, mx) {
   const t = e.ticker, fh = fromHere(e.landing, t);
   const sub = (num(e.landing) != null ? "lands " + px(e.landing) + (fh != null ? " · " + pct(fh) + " from here" : "") : "") + basisShort(e);
@@ -545,8 +556,12 @@ function catCard(c) {
   h += '<div class="odds"><b>' + odds(o.p) + '</b><span>' + esc(o.window || "") + '</span><span class="flag">estimate</span></div>';
   if (c.summary) h += '<p class="ptext">' + esc(c.summary) + '</p>';
   if (c.hits) h += blk("Hits first", '<p class="ptext">' + esc(c.hits) + '</p>');
+  const jx = M.companies.filter((co) => !E[co.ticker] && judgment(co.ticker, c.id)).map((co) => ({ co, j: judgment(co.ticker, c.id) }));
+  const nd = M.companies.filter((co) => !E[co.ticker] && !judgment(co.ticker, c.id) && noDay(co.ticker, c.id));
   h += blk("Who it hits, and how hard", rows.map((e) => hitRow(e, mx)).join("") +
-    (c.kind === "judgment" ? '<span class="note">No clean past day: these numbers are our judgment by group.</span>' : ''));
+    (c.kind === "judgment" ? '<span class="note">No clean past day: these numbers are our judgment by group.</span>' : '') +
+    jx.map((x) => judgRow(x.co.name || x.co.ticker, x.j)).join("") +
+    (nd.length ? '<span class="note">No past day since listing: ' + nd.map((co) => esc((co.name || co.ticker) + " (listed " + dstr(co.listed_from, true) + ")")).join(", ") + '.</span>' : ''));
   if (c.id === "export_law" && M.day_one) h += blk("Day one, 22 Dec: close against its open", dayOne());
   const ln = (M.links || []).filter((l) => l.a === c.id || l.b === c.id);
   if (ln.length) h += blk("Mixes with", ln.map((l) => linkRow(l, c.id)).join(""));
@@ -567,7 +582,7 @@ function catCard(c) {
 }
 function levelRows(co, t) {
   const L = co.levels || [];
-  if (!L.length) return '<span class="note">None on file.</span>';
+  if (!L.length) return '<span class="note">' + esc(co.levels_note || "None on file.") + '</span>';
   const p = livePrice(t);
   const rows = L.map((l) => {
     let val, d = null, inzone = false, key;
@@ -580,7 +595,7 @@ function levelRows(co, t) {
   let h = "", placed = p == null;
   for (const x of rows) {
     if (!placed && x.key <= p && !x.inzone) { h += '<div class="lv now"><span class="lvl">Now</span><span class="lvv">' + px(p) + '</span><span class="lvd">' + srcWord(t) + '</span></div>'; placed = true; }
-    h += '<div class="lv"><span class="lvl">' + esc(x.l.label || x.l.kind) + '</span><span class="lvv">' + x.val + '</span><span class="lvd">' + (x.inzone ? "in the zone" : (x.d != null ? pct(x.d) + " from here" : "")) + '</span>' + (x.l.src ? '<span class="lvs">' + esc(x.l.src) + '</span>' : '') + '</div>';
+    h += '<div class="lv"><span class="lvl">' + esc(x.l.label || x.l.kind) + '</span><span class="lvv">' + x.val + '</span><span class="lvd">' + (x.inzone ? "in the zone" : (x.d != null ? pct(x.d) + " from here" : "")) + '</span>' + (x.l.why ? '<span class="lvw">' + esc(x.l.why) + '</span>' : '') + (x.l.src ? '<span class="lvs">' + esc(x.l.src) + '</span>' : '') + '</div>';
     if (!placed && x.inzone) { h += '<div class="lv now"><span class="lvl">Now, inside the zone above</span><span class="lvv">' + px(p) + '</span><span class="lvd">' + srcWord(t) + '</span></div>'; placed = true; }
   }
   if (!placed) h += '<div class="lv now"><span class="lvl">Now</span><span class="lvv">' + px(p) + '</span><span class="lvd">' + srcWord(t) + '</span></div>';
@@ -590,6 +605,7 @@ function coCard(t) {
   const co = IDX.co[t], r = IDX.risk[t];
   let h = '<div class="cohead"><div class="sec-k">' + esc(co.group || "") + '</div><button class="xbtn" data-x="1" aria-label="Close">×</button></div>';
   h += '<h2>' + esc(co.name || t) + '<span class="ctk">' + esc(t) + '</span></h2>' + priceLine(t);
+  if (co.thin && co.thin.note) h += '<span class="note">Thin data · ' + esc(co.thin.note) + '</span>';
   const rows = M.catalysts.map((c) => ({ c, e: (IDX.edge[c.id] || {})[t] })).filter((x) => x.e && num(x.e.hit) != null)
     .map((x) => Object.assign(x, { w: (num(x.c.odds && x.c.odds.p) || 0) * num(x.e.hit) })).sort((a, b) => a.w - b.w);
   const mx = Math.max.apply(null, rows.map((x) => Math.abs(num(x.e.hit))).concat([0.1]));
@@ -597,8 +613,11 @@ function coCard(t) {
     const fh = fromHere(x.e.landing, t);
     return '<button class="hrow wide' + (S.lens === x.c.id ? " on" : "") + '" data-lens="' + esc(x.c.id) + '" data-keep="1"><b class="tk">' + esc(x.c.short) + '</b>' + bar(x.e.hit, mx) + '<span class="val">' + pct(x.e.hit) + '</span><span class="sub">' +
       odds(x.c.odds && x.c.odds.p) + ' odds' + (num(x.e.landing) != null ? ' · lands ' + px(x.e.landing) + (fh != null ? ' · ' + pct(fh) + ' from here' : '') : '') + esc(basisShort(x.e)) + '</span></button>';
-  }).join(""));
-  h += blk("Our lines", levelRows(co, t));
+  }).join("") + (co.judgments || []).filter((j) => j && IDX.cat[j.catalyst]).map((j) => judgRow(IDX.cat[j.catalyst].short, j)).join("") + (() => {
+    const nd = (co.no_past_day || []).filter((id) => IDX.cat[id] && !judgment(t, id));
+    return nd.length ? '<span class="note">No past day since it listed: ' + nd.map((id) => esc(IDX.cat[id].short)).join(", ") + '.</span>' : '';
+  })());
+  h += blk("Our lines", levelRows(co, t) + (co.levels_src_note ? '<span class="note">' + esc(co.levels_src_note) + '</span>' : ''));
   if (r) {
     h += blk("Risk now · rank " + r.rank + " of " + (M.risk || []).length, '<div class="big"><b class="down">' + pct(-(num(r.down) || 0)) + '</b>' + ((num(r.up) || 0) > 0 ? '<b class="up">' + pct(r.up) + '</b>' : '') + 'odds × past hit, added up</div>' +
       (r.parts || []).slice(0, 4).map((p) => '<div class="part"><span>' + esc((IDX.cat[p.catalyst] || {}).short || p.catalyst) + '</span><span class="num">' + odds(p.odds) + ' × ' + pct(p.hit) + ' = ' + pct(p.weighted) + '</span></div>').join(""));
@@ -607,6 +626,7 @@ function coCard(t) {
   if (co.cds && num(co.cds.bp) != null) h += blk("Default swaps", '<div class="big"><b>' + esc(co.cds.bp) + ' bp</b>' + dstr(co.cds.date) + (num(co.cds.bp_two_weeks_before) != null ? ' · was ' + esc(co.cds.bp_two_weeks_before) + ' bp on ' + dstr(co.cds.date_before) : '') + '</div>');
   const b = co.betas || {};
   const bk = Object.keys(b).filter((k) => b[k] && num(b[k].raw) != null);
+  if (!bk.length && co.betas_note) h += blk("How it moves with", '<span class="note">' + esc(co.betas_note) + '</span>');
   if (bk.length) h += blk("How it moves with", bk.map((k) => '<div class="bt"><span>' + esc(b[k].unit || k) + '</span><span class="num">' + pct(b[k].raw, 2) + '<span class="note">beyond the market ' + pct(b[k].beyond_market, 2) + '</span></span></div>').join(""));
   const cn = M.brain && M.brain.company_notes && M.brain.company_notes[t];
   if (cn) h += blk("Our notes", noteHTML(Object.assign({}, cn, { name: "" })));
@@ -639,7 +659,7 @@ function renderHead() {
   } else {
     const c = IDX.cat[S.lens];
     k = "01 · " + c.name; sub = odds(c.odds && c.odds.p) + " " + ((c.odds && c.odds.window) || "") + " · median move on its past days";
-    up = "rose on those days"; dn = "fell on those days"; dim = "borrowed from its group (no bar then)";
+    up = "rose on those days"; dn = "fell on those days"; dim = "borrowed from its group, or no past day since it listed";
   }
   $("#mapk").textContent = k; $("#msub").textContent = sub;
   $("#legend").innerHTML = '<span><i class="sw u"></i>' + esc(up) + '</span><span><i class="sw d"></i>' + esc(dn) + '</span>' +
@@ -737,6 +757,10 @@ function tipText(t) {
     if (e) {
       L.push(c.short + " (" + odds(c.odds && c.odds.p) + "): " + pct(e.hit) + basisWord(e));
       if (num(e.landing) != null) { const fh = fromHere(e.landing, t); L.push("Lands " + px(e.landing) + (fh != null ? " · " + pct(fh) + " from here" : "")); }
+    } else {
+      const j = judgment(t, c.id);
+      if (j) L.push(c.short + ": two-sided call, no number");
+      else if (noDay(t, c.id)) L.push(c.short + ": no past day since it listed " + dstr(co.listed_from, true));
     }
   }
   L.push("Tap for every issue on it");
