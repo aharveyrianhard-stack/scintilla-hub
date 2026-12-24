@@ -153,5 +153,5 @@ Deno.serve(async (req) => {
     const ins = await pg("notify_stream?on_conflict=key", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(fresh) });
     const desk_new = (Array.isArray(ins) ? ins : []).filter((r: { key: string }) => deskKeys.has(r.key)).map((r: { ticker: string; title: string; level: number }) => r.level + " " + r.ticker + " " + String(r.title).slice(0, 90));
     return J({ counts, new: Array.isArray(ins) ? ins.length : 0, level2: fresh.filter((o) => o.level === 2).length, same, skipped, ...(desk_new.length ? { desk_new } : {}) });
-  } catch (e) { return J({ error: String(e).slice(0, 400) }, 500); }
+  } catch (e) { return J({ error: String(e).replace(/apikey=[^&\s"')]+/gi, "apikey=REDACTED").slice(0, 400) }, 500); }   // 24 Dec: a failed FMP fetch names its whole address, key included, and this reply is stored in net._http_response
 });
