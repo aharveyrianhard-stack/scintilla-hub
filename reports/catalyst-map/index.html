@@ -43,6 +43,9 @@ section.panel{background:var(--panel);border-radius:6px;padding:16px 16px 14px;m
 .views{margin-left:auto;display:flex;border-radius:3px;box-shadow:inset 0 0 0 1px var(--line2)}
 .views button{font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink3);background:none;border:0;padding:6px 12px;cursor:pointer}
 .views button.on{color:var(--ink);background:rgba(0,212,255,.08)}
+.views[hidden]{display:none}
+.vbar{margin-left:auto;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.vbar .views{margin-left:0}
 .mapgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,430px);gap:16px;height:clamp(520px,68vh,780px)}
 .treebox{position:relative;min-height:0}
 .tree{position:absolute;inset:0;transition:transform .35s ease;transform-style:preserve-3d}
@@ -190,6 +193,9 @@ details.sc-pagespecs>summary{cursor:pointer;font-family:var(--mono);font-size:11
 .brow .bn{font-size:12.5px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .brow .val{font-family:var(--mono);font-size:12.5px;font-weight:600;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .icard .note{margin-top:6px}
+.bref{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-family:var(--mono);font-size:11px;letter-spacing:.04em;color:var(--ink2);margin:7px 2px 0}
+.bref b{font-weight:600;font-variant-numeric:tabular-nums}
+.lsh{display:none}
 @media (max-width:1399px){
  .brow{grid-template-columns:50px minmax(0,1fr) 54px}
  .brow .bar{display:none}
@@ -206,6 +212,8 @@ details.sc-pagespecs>summary{cursor:pointer;font-family:var(--mono);font-size:11
  .inm .ifull,.iwin{display:none}
  .inm .ish{display:inline}
  .ihead .iodds{font-size:17px}
+ .lfull{display:none}
+ .lsh{display:inline}
 }
 @media (max-width:1100px){
  .mapgrid{grid-template-columns:minmax(0,1fr);height:auto}
@@ -238,14 +246,15 @@ details.sc-pagespecs>summary{cursor:pointer;font-family:var(--mono);font-size:11
  <div class="stamp" id="stamp">Loading the map …</div>
 </section>
 <section class="panel" id="board">
- <div class="maphead"><span class="sec-k">01 · The eight issues</span><span class="msub" id="bsub"></span></div>
+ <div class="maphead"><span class="sec-k">01 · The eight issues</span><span class="msub" id="bsub"></span>
+  <span class="views" data-relbox="board" role="group" aria-label="Numbers" hidden><button data-rel="0" class="on">Their move</button><button data-rel="1">vs S&amp;P 500</button></span></div>
  <div class="bgrid" id="boardrows"></div>
  <div class="legend" id="blegend"></div>
 </section>
 <nav class="lens" id="lens" aria-label="Colour the map by"></nav>
 <section class="panel" id="mappanel">
  <div class="maphead"><span class="sec-k" id="mapk">02 · All eight issues</span><span class="msub" id="msub"></span>
-  <span class="views" role="group" aria-label="View"><button data-view="flat" class="on">Flat</button><button data-view="tilt">Tilt</button></span></div>
+  <span class="vbar"><span class="views" data-relbox="map" role="group" aria-label="Numbers" hidden><button data-rel="0" class="on">Their move</button><button data-rel="1">vs S&amp;P 500</button></span><span class="views" role="group" aria-label="View"><button data-view="flat" class="on">Flat</button><button data-view="tilt">Tilt</button></span></span></div>
  <div class="mapgrid">
   <div class="treebox"><div class="tree" id="tree"></div></div>
   <aside class="side" id="side" aria-live="polite"></aside>
@@ -297,7 +306,8 @@ const Q = {};
 let Q_AT = 0, Q_STATE = "wait", Q_BUSY = false, OFF_AT = 0, OFF_BUSY = false;
 const REG = {}, REG_TRY = {};      /* the day's regular-session close per name, for the after-hours view */
 let REG_AT = 0, REG_BUSY = false, CUR = { sd: "", ph: "reg" };
-const S = { lens: "all", co: null, view: "flat" };
+const S = { lens: "all", co: null, view: "flat", rel: false };
+let HAS_VS = false;          /* the map file carries each name's move against the S&P 500 (vs_spy) */
 let TILES = {};
 
 const $ = (s) => document.querySelector(s);
@@ -366,11 +376,39 @@ function buildIndex() {
   ((M.brain && M.brain.extra_catalysts) || []).forEach((x) => { if (x && x.brain_id) extra[x.brain_id] = x; });
   const order = M.catalysts.slice().sort((a, b) => (num(b.odds && b.odds.p) || 0) - (num(a.odds && a.odds.p) || 0));
   IDX = { cat, co, edge, risk, extra, order };
+  HAS_VS = M.edges.some((e) => e && Object.prototype.hasOwnProperty.call(e, "vs_spy"));
 }
 
 /* ---------- values on the map ---------- */
 function livePrice(t) { const q = Q[t]; if (q) return q.p; const c = IDX.co[t]; return c && c.last ? num(c.last.close) : null; }
 function thin(t) { const co = IDX.co[t]; return !!(co && co.thin); }
+/* Against the S&P 500 (the switch over the board and the map). The markets session's vs_spy = the median, over an issue's own
+   past days, of the name's move minus SPY's move that day (not one median minus the other); spy_hit = SPY's own median move.
+   Both are null where the number is our judgment or borrowed from a group. SPY is the yardstick, so it is never ranked. */
+const BENCH = "SPY", NWORD = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+function relOn() { return !!(S.rel && HAS_VS); }
+function spyHit(id) { const c = IDX.cat[id]; return c ? num(c.spy_hit) : null; }
+function hasMkt(id) { return relOn() && spyHit(id) != null; }
+function vsOf(e) { return e ? num(e.vs_spy) : null; }
+function nMkt() { return M.catalysts.filter((c) => num(c.spy_hit) != null).length; }
+function spyPct(v) { return pct(v, Math.abs(num(v) || 0) < 0.1 ? 2 : 1); }
+/* All issues against the S&P 500: odds x the gap, added up over the issues measured against the market. */
+function riskVs(t) {
+  let v = 0, miss = 0, n = 0;
+  for (const c of M.catalysts) {
+    if (num(c.spy_hit) == null) continue;
+    n++;
+    const x = vsOf((IDX.edge[c.id] || {})[t]);
+    if (x == null) { miss++; continue; }
+    v += (num(c.odds && c.odds.p) || 0) * x;
+  }
+  return { v, miss, n };
+}
+function vsPart(t) {
+  if (!HAS_VS || t === BENCH) return "";
+  const rv = riskVs(t);
+  return '<div class="part"><span>All issues against the S&amp;P 500' + (rv.miss ? ' (' + (rv.n - rv.miss) + ' of ' + rv.n + ' measured)' : '') + '</span><span class="num"><span class="' + upDn(rv.v) + '">' + pct(rv.v) + '</span></span></div>';
+}
 /* The Today move. In the session: live vs the previous close. After the close: the close against the close before, so an
    after-hours print does not change it; the print is kept apart (ah). Before the open: the pre-market move (ph "pre"). */
 function dayOf(t) {
@@ -392,13 +430,18 @@ function lensVal(t) {
     const d = dayOf(t); if (d && d.v != null) return d.v;
     const c = IDX.co[t]; return c && c.last ? num(c.last.move) : null;
   }
-  if (S.lens === "all") { const r = IDX.risk[t]; return r ? (num(r.up) || 0) - (num(r.down) || 0) : null; }
-  const e = (IDX.edge[S.lens] || {})[t]; return e ? num(e.hit) : null;
+  if (S.lens === "all") {
+    if (relOn()) return riskVs(t).v;
+    const r = IDX.risk[t]; return r ? (num(r.up) || 0) - (num(r.down) || 0) : null;
+  }
+  const e = (IDX.edge[S.lens] || {})[t];
+  if (hasMkt(S.lens)) return vsOf(e);
+  return e ? num(e.hit) : null;
 }
 function isDim(t) {
   if (S.lens === "today") { const d = dayOf(t); return !(d && d.v != null) || stale(t); }
-  if (S.lens === "all") return false;
-  const e = (IDX.edge[S.lens] || {})[t]; return !e || e.basis === "group" || e.basis === "all" || thin(t);
+  if (S.lens === "all") return relOn() ? (riskVs(t).miss > 0 || thin(t)) : false;
+  const e = (IDX.edge[S.lens] || {})[t]; return !e || e.basis === "group" || e.basis === "all" || thin(t) || (hasMkt(S.lens) && vsOf(e) == null);
 }
 function noDay(t, id) { const co = IDX.co[t]; return !!(co && (co.no_past_day || []).includes(id)); }
 function judgment(t, id) { const co = IDX.co[t]; return co ? (co.judgments || []).find((j) => j && j.catalyst === id) || null : null; }
@@ -630,37 +673,63 @@ function issueBasis(c) {
   const n = ns.length ? Math.max.apply(null, ns) : (c.past_days || []).length;
   return n ? "median of " + n + " past day" + (n === 1 ? "" : "s") : "";
 }
+/* The S&P 500's own move on an issue's days, under the issue's name (both views). */
+function refLine(c) {
+  const v = spyHit(c.id);
+  if (v != null) return '<div class="bref"><span><span class="lfull">S&amp;P 500 on those days</span><span class="lsh">S&amp;P 500</span></span><b class="' + upDn(v) + '">' + spyPct(v) + '</b></div>';
+  const se = (IDX.edge[c.id] || {})[BENCH];
+  if (se && num(se.hit) != null) return '<div class="bref"><span><span class="lfull">S&amp;P 500, our judgment' + (relOn() ? ' · no market comparison' : '') + '</span><span class="lsh">S&amp;P 500, judgment</span></span><b class="' + upDn(se.hit) + '">' + pct(se.hit) + '</b></div>';
+  return '';
+}
 function renderBoard() {
   const mags = [];
   const cards = IDX.order.map((c) => {
-    const E = IDX.edge[c.id] || {};
-    const es = M.companies.map((co) => E[co.ticker]).filter((e) => e && num(e.hit) != null);
-    const ranked = es.filter((e) => !thin(e.ticker) && e.basis !== "group" && e.basis !== "all").sort((a, b) => a.hit - b.hit);
+    const E = IDX.edge[c.id] || {}, mk = hasMkt(c.id);
+    const val = (e) => (mk ? vsOf(e) : num(e.hit));
+    const es = M.companies.map((co) => E[co.ticker]).filter((e) => e && num(e.hit) != null && !(mk && e.ticker === BENCH));
+    const ranked = es.filter((e) => !thin(e.ticker) && e.basis !== "group" && e.basis !== "all" && val(e) != null).sort((a, b) => val(a) - val(b));
     const out = es.filter((e) => ranked.indexOf(e) < 0);
-    ranked.forEach((e) => mags.push(Math.abs(e.hit)));
-    return { c, ranked, out };
+    ranked.forEach((e) => mags.push(Math.abs(val(e))));
+    return { c, ranked, out, mk, val };
   });
   const mx = Math.max.apply(null, mags.concat([0.1]));       /* one scale for all eight cards: a short bar = that issue barely moves it */
-  const row = (e, cid) => '<button class="brow" data-co="' + esc(e.ticker) + '" data-bl="' + esc(cid) + '" title="' + esc(((IDX.co[e.ticker] || {}).name || e.ticker) + basisWord(e)) + '"><b class="tk">' + esc(e.ticker) + '</b><span class="bn">' + esc(shortName(e.ticker)) + '</span>' +
-    bar(e.hit, mx) + '<span class="val ' + upDn(e.hit) + '">' + pct(e.hit) + '</span></button>';
-  $("#boardrows").innerHTML = cards.map(({ c, ranked, out }) => {
+  const rowTitle = (e) => { const v = vsOf(e); return ((IDX.co[e.ticker] || {}).name || e.ticker) + " · its move " + pct(e.hit) + (v != null && e.ticker !== BENCH ? " · vs the S&P 500 " + pct(v) : "") + basisWord(e); };
+  const row = (e, cid, val) => '<button class="brow" data-co="' + esc(e.ticker) + '" data-bl="' + esc(cid) + '" title="' + esc(rowTitle(e)) + '"><b class="tk">' + esc(e.ticker) + '</b><span class="bn">' + esc(shortName(e.ticker)) + '</span>' +
+    bar(val(e), mx) + '<span class="val ' + upDn(val(e)) + '">' + pct(val(e)) + '</span></button>';
+  $("#boardrows").innerHTML = cards.map(({ c, ranked, out, mk, val }) => {
     const few = ranked.length <= HARD_N + BEST_N;
     const hard = few ? ranked : ranked.slice(0, HARD_N), best = few ? [] : ranked.slice(-BEST_N).reverse();
     let h = '<div class="icard"><button class="ihead" data-lens="' + esc(c.id) + '" data-go="1" title="Show it on the map"><span class="iodds num">' + odds(c.odds && c.odds.p) + '</span>' +
       '<span class="inm"><span class="ifull">' + esc(c.name) + '</span><span class="ish">' + esc(c.short) + '</span></span><span class="iwin">' + esc(issueBasis(c)) + '</span></button>';
-    h += '<div class="ik">' + (few ? "Who it hits" : "Hit hardest") + '</div>' + hard.map((e) => row(e, c.id)).join("");
-    if (best.length) h += '<div class="ik">Holds up best</div>' + best.map((e) => row(e, c.id)).join("");
+    h += refLine(c);
+    const lab = (full, sh) => (sh ? '<span class="lfull">' + full + '</span><span class="lsh">' + sh + '</span>' : full);
+    h += '<div class="ik">' + (mk ? (few ? lab("Against the market", "vs S&amp;P 500") : lab("Fell most vs the market", "Worst vs S&amp;P")) : (few ? "Who it hits" : "Hit hardest")) + '</div>' + hard.map((e) => row(e, c.id, val)).join("");
+    if (best.length) h += '<div class="ik">' + (mk ? lab("Best vs the market", "Best vs S&amp;P") : "Holds up best") + '</div>' + best.map((e) => row(e, c.id, val)).join("");
     if (out.length) h += '<span class="note">Not ranked: ' + out.map((e) => esc(e.ticker) + (thin(e.ticker) ? " (thin data)" : " (borrowed)")).join(", ") + '</span>';
     return h + '</div>';
   }).join("");
   const w = M.window || {};
-  $("#bsub").textContent = "odds by " + dstr(w.to, true) + " · each number = the median move on that issue’s past days";
-  $("#blegend").innerHTML = '<span><i class="sw d"></i>red = it fell on those days</span><span><i class="sw u"></i>green = it rose</span>' +
+  $("#bsub").textContent = "odds by " + dstr(w.to, true) + (relOn() ? " · each number = the name’s move minus the S&P 500’s on that issue’s past days (median)" : " · each number = the median move on that issue’s past days");
+  $("#blegend").innerHTML = (relOn() ? '<span><i class="sw d"></i>red = fell more than the S&amp;P 500 on those days</span><span><i class="sw u"></i>green = beat it</span>'
+                                     : '<span><i class="sw d"></i>red = it fell on those days</span><span><i class="sw u"></i>green = it rose</span>') +
     '<span>bars on one scale for all eight</span><span>tap an issue for the map, a name for its card</span>';
 }
 
 /* ---------- side panel ---------- */
+function startCardVs() {
+  let h = '<div class="sec-k">All issues, against the S&amp;P 500</div><p class="ptext">Each tile: the odds of each issue × how much more (red) or less (green) the name fell than the S&amp;P 500 on that issue’s past days, added up over the ' + NWORD[nMkt()] + ' issues measured against the market. Tile size is unchanged: risk across the eight issues.</p>';
+  const all = M.companies.filter((c) => c.ticker !== BENCH).map((c) => ({ t: c.ticker, r: riskVs(c.ticker) }));
+  const rk = all.filter((x) => !x.r.miss && !thin(x.t)).sort((a, b) => a.r.v - b.r.v);
+  const mx = Math.max.apply(null, rk.map((x) => Math.abs(x.r.v)).concat([0.1]));
+  const rowv = (x) => '<button class="hrow" data-co="' + esc(x.t) + '"><b class="tk">' + esc(x.t) + '</b>' + bar(x.r.v, mx) + '<span class="val ' + upDn(x.r.v) + '">' + pct(x.r.v) + '</span><span class="sub">' + esc(shortName(x.t)) + '</span></button>';
+  h += blk("Falls hardest against the market", rk.slice(0, 8).map(rowv).join(""));
+  h += blk("Holds up best against the market", rk.slice(-5).reverse().map(rowv).join(""));
+  const part = all.filter((x) => x.r.miss || thin(x.t));
+  if (part.length) h += '<span class="note">Not ranked: ' + part.map((x) => esc(x.t) + (thin(x.t) ? " (thin data)" : " (" + (x.r.n - x.r.miss) + " of " + x.r.n + " issues measured)")).join(", ") + '</span>';
+  return h;
+}
 function startCard() {
+  if (relOn()) return startCardVs();
   let h = '<div class="sec-k">All eight issues, added up</div><p class="ptext">Each tile: the odds of each issue × how hard it hit that name on past days, added up over the eight. Bigger and redder = more at risk. Pick one issue above the map to colour it by that issue alone, or tap a name for every issue on it.</p>';
   const rk = (M.risk || []).slice().sort((a, b) => a.rank - b.rank).slice(0, 10);
   const mx = Math.max.apply(null, rk.map((r) => num(r.down) || 0).concat([0.1]));
@@ -676,11 +745,11 @@ function judgRow(who, j) {
     (j.help ? '<p class="ptext"><span class="up">Helps</span> ' + esc(j.help) + '</p>' : '') +
     (j.hurt ? '<p class="ptext"><span class="down">Hurts</span> ' + esc(j.hurt) + '</p>' : '') + '</div>';
 }
-function hitRow(e, mx) {
-  const t = e.ticker, fh = fromHere(e.landing, t);
-  const sub = (num(e.landing) != null ? "lands " + px(e.landing) + (fh != null ? " · " + pct(fh) + " from here" : "") : "") + basisShort(e) +
+function hitRow(e, mx, mk) {
+  const t = e.ticker, fh = fromHere(e.landing, t), v = mk ? vsOf(e) : num(e.hit);
+  const sub = (mk ? "its move " + pct(e.hit) + " · " : "") + (num(e.landing) != null ? "lands " + px(e.landing) + (fh != null ? " · " + pct(fh) + " from here" : "") : "") + basisShort(e) +
     (thin(t) ? " · thin data, " + (e.n || "?") + " past day" + (e.n === 1 ? "" : "s") : "");
-  return '<button class="hrow' + (S.co === t ? " on" : "") + '" data-co="' + esc(t) + '"><b class="tk">' + esc(t) + '</b>' + bar(e.hit, mx) + '<span class="val">' + pct(e.hit) + '</span><span class="sub">' + esc(sub) + '</span></button>';
+  return '<button class="hrow' + (S.co === t ? " on" : "") + '" data-co="' + esc(t) + '"><b class="tk">' + esc(t) + '</b>' + bar(v, mx) + '<span class="val ' + upDn(v) + '">' + pct(v) + '</span><span class="sub">' + esc(sub) + '</span></button>';
 }
 function dayOne() {
   const rows = M.companies.filter((c) => M.day_one[c.ticker]).map((c) => ({ t: c.ticker, d: M.day_one[c.ticker] }))
@@ -695,17 +764,22 @@ function linkRow(l, self) {
 }
 function catCard(c) {
   const o = c.odds || {}, E = IDX.edge[c.id] || {};
-  const all = M.companies.map((co) => E[co.ticker]).filter((e) => e && num(e.hit) != null);
-  const rows = all.filter((e) => !thin(e.ticker)).sort((a, b) => a.hit - b.hit), thinRows = all.filter((e) => thin(e.ticker));
-  const mx = Math.max.apply(null, all.map((e) => Math.abs(e.hit)).concat([0.1]));
+  const mk = hasMkt(c.id), vv = (e) => (mk ? vsOf(e) : num(e.hit));
+  const all = M.companies.map((co) => E[co.ticker]).filter((e) => e && num(e.hit) != null && !(mk && e.ticker === BENCH));
+  const rows = all.filter((e) => !thin(e.ticker) && vv(e) != null).sort((a, b) => vv(a) - vv(b)), thinRows = all.filter((e) => thin(e.ticker));
+  const noMkt = mk ? all.filter((e) => !thin(e.ticker) && vv(e) == null) : [];
+  const mx = Math.max.apply(null, all.map((e) => Math.abs(vv(e) || 0)).concat([0.1]));
   let h = '<div class="sec-k">' + esc(kindWord(c.kind)) + '</div><h2>' + esc(c.name) + '</h2>';
   h += '<div class="odds"><b>' + odds(o.p) + '</b><span>' + esc(o.window || "") + '</span><span class="flag">estimate</span></div>';
   if (c.summary) h += '<p class="ptext">' + esc(c.summary) + '</p>';
   if (c.hits) h += blk("Hits first", '<p class="ptext">' + esc(c.hits) + '</p>');
   const jx = M.companies.filter((co) => !E[co.ticker] && judgment(co.ticker, c.id)).map((co) => ({ co, j: judgment(co.ticker, c.id) }));
   const nd = M.companies.filter((co) => !E[co.ticker] && !judgment(co.ticker, c.id) && noDay(co.ticker, c.id));
-  h += blk("Who it hits, and how hard", rows.map((e) => hitRow(e, mx)).join("") +
-    (thinRows.length ? '<span class="note">Thin data, not ranked: a new listing, too few past days to rank.</span>' + thinRows.map((e) => hitRow(e, mx)).join("") : '') +
+  const sp = spyHit(c.id);
+  h += blk(mk ? "Against the S&P 500, which moved " + spyPct(sp) + " on those days" : "Who it hits, and how hard",
+    (!mk && sp != null ? '<span class="note">The S&amp;P 500 on those days: ' + spyPct(sp) + '</span>' : '') + rows.map((e) => hitRow(e, mx, mk)).join("") +
+    (noMkt.length ? '<span class="note">No market comparison (borrowed from its group): ' + noMkt.map((e) => esc(e.ticker)).join(", ") + '.</span>' : '') +
+    (thinRows.length ? '<span class="note">Thin data, not ranked: a new listing, too few past days to rank.</span>' + thinRows.map((e) => hitRow(e, mx, mk)).join("") : '') +
     (c.kind === "judgment" ? '<span class="note">No clean past day: these numbers are our judgment by group.</span>' : '') +
     jx.map((x) => judgRow(x.co.name || x.co.ticker, x.j)).join("") +
     (nd.length ? '<span class="note">No past day since listing: ' + nd.map((co) => esc((co.name || co.ticker) + " (listed " + dstr(co.listed_from, true) + ")")).join(", ") + '.</span>' : ''));
@@ -758,15 +832,15 @@ function coCard(t) {
   const mx = Math.max.apply(null, rows.map((x) => Math.abs(num(x.e.hit))).concat([0.1]));
   h += blk("Every issue on it", rows.map((x) => {
     const fh = fromHere(x.e.landing, t);
-    return '<button class="hrow wide' + (S.lens === x.c.id ? " on" : "") + '" data-lens="' + esc(x.c.id) + '" data-keep="1"><b class="tk">' + esc(x.c.short) + '</b>' + bar(x.e.hit, mx) + '<span class="val">' + pct(x.e.hit) + '</span><span class="sub">' +
-      odds(x.c.odds && x.c.odds.p) + ' odds' + (num(x.e.landing) != null ? ' · lands ' + px(x.e.landing) + (fh != null ? ' · ' + pct(fh) + ' from here' : '') : '') + esc(basisShort(x.e)) + '</span></button>';
+    return '<button class="hrow wide' + (S.lens === x.c.id ? " on" : "") + '" data-lens="' + esc(x.c.id) + '" data-keep="1"><b class="tk">' + esc(x.c.short) + '</b>' + bar(x.e.hit, mx) + '<span class="val ' + upDn(x.e.hit) + '">' + pct(x.e.hit) + '</span><span class="sub">' +
+      odds(x.c.odds && x.c.odds.p) + ' odds' + (vsOf(x.e) != null && t !== BENCH ? ' · vs S&amp;P 500 ' + pct(vsOf(x.e)) : '') + (num(x.e.landing) != null ? ' · lands ' + px(x.e.landing) + (fh != null ? ' · ' + pct(fh) + ' from here' : '') : '') + esc(basisShort(x.e)) + '</span></button>';
   }).join("") + (co.judgments || []).filter((j) => j && IDX.cat[j.catalyst]).map((j) => judgRow(IDX.cat[j.catalyst].short, j)).join("") + (() => {
     const nd = (co.no_past_day || []).filter((id) => IDX.cat[id] && !judgment(t, id));
     return nd.length ? '<span class="note">No past day since it listed: ' + nd.map((id) => esc(IDX.cat[id].short)).join(", ") + '.</span>' : '';
   })());
   if (r) {
     h += blk("Risk now · rank " + r.rank + " of " + (M.risk || []).length, '<div class="big"><b class="down">' + pct(-(num(r.down) || 0)) + '</b>' + ((num(r.up) || 0) > 0 ? '<b class="up">' + pct(r.up) + '</b>' : '') + 'odds × past hit, added up</div>' +
-      (r.parts || []).slice(0, 4).map((p) => '<div class="part"><span>' + esc((IDX.cat[p.catalyst] || {}).short || p.catalyst) + '</span><span class="num">' + odds(p.odds) + ' × ' + pct(p.hit) + ' = ' + pct(p.weighted) + '</span></div>').join(""));
+      (r.parts || []).slice(0, 4).map((p) => '<div class="part"><span>' + esc((IDX.cat[p.catalyst] || {}).short || p.catalyst) + '</span><span class="num">' + odds(p.odds) + ' × ' + pct(p.hit) + ' = ' + pct(p.weighted) + '</span></div>').join("") + vsPart(t));
   }
   if (co.china && num(co.china.share) != null) h += blk("China share of sales", '<div class="big"><b>' + co.china.share.toFixed(1) + '%</b>FY' + esc(co.china.fy || "") + '</div>' + (co.china.note ? '<p class="ptext">' + esc(co.china.note) + '</p>' : ''));
   if (co.cds && num(co.cds.bp) != null) h += blk("Default swaps", '<div class="big"><b>' + esc(co.cds.bp) + ' bp</b>' + dstr(co.cds.date) + (num(co.cds.bp_two_weeks_before) != null ? ' · was ' + esc(co.cds.bp_two_weeks_before) + ' bp on ' + dstr(co.cds.date_before) : '') + '</div>');
@@ -806,18 +880,26 @@ function renderHead() {
       : ph === "pre" ? "pre-market move vs the previous close"
       : "live move vs the previous close";
     up = "green = up today"; dn = "red = down today"; dim = Q_AT ? "no trade yet this session: its last close" : "no live price: " + dstr(M.as_of) + " close";
+  } else if (S.lens === "all" && relOn()) {
+    k = "02 · All issues against the S&P 500"; sub = "odds × (its move minus the S&P 500’s), added up over the " + NWORD[nMkt()] + " issues measured against the market";
+    up = "green = holds up better than the market"; dn = "red = falls harder than the market"; dim = "not every issue measured against the market, or thin data";
   } else if (S.lens === "all") {
     k = "02 · All eight issues"; sub = "odds × past hit, added up · bigger and redder = more at risk";
     up = "green = gains on balance"; dn = "red = more at risk"; dim = "";
   } else {
-    const c = IDX.cat[S.lens];
-    k = "02 · " + c.name; sub = odds(c.odds && c.odds.p) + " " + ((c.odds && c.odds.window) || "") + " · median move on its past days";
-    up = "green = it rose on those days (holds up)"; dn = "red = it fell on those days (hit)"; dim = "borrowed from its group, no past day since it listed, or thin data";
+    const c = IDX.cat[S.lens], mk = hasMkt(c.id), jd = c.kind === "judgment";
+    k = "02 · " + c.name + (mk ? " · against the S&P 500" : "");
+    sub = odds(c.odds && c.odds.p) + " " + ((c.odds && c.odds.window) || "") +
+      (mk ? " · the S&P 500 " + spyPct(spyHit(c.id)) + " on those days · each name’s move minus it (median)" : jd ? " · our judgment by group" + (relOn() ? ", no market comparison" : "") : " · median move on its past days");
+    up = mk ? "green = beat the S&P 500 on those days" : "green = it rose on those days (holds up)";
+    dn = mk ? "red = fell more than the S&P 500" : "red = it fell on those days (hit)";
+    dim = "borrowed from its group, no past day since it listed, or thin data";
   }
   $("#mapk").textContent = k; $("#msub").textContent = sub;
   $("#legend").innerHTML = '<span><i class="sw d"></i>' + esc(dn) + '</span><span><i class="sw u"></i>' + esc(up) + '</span>' +
     '<span><i class="sw g"></i>fewer dots = smaller · solid = biggest on screen</span>' + (dim ? '<span><i class="sw f"></i>dim = ' + esc(dim) + '</span>' : '') +
     '<span>tile size = risk across the eight issues</span>';
+  syncRel();
 }
 /* What the Today colour means right now, from the names in today's session. */
 function dayPhase() {
@@ -886,6 +968,7 @@ function renderSpecs() {
   $("#specbody").innerHTML =
     '<h3>What this page is</h3><p>The markets session builds the catalyst map: eight issues that could move our AI names before ' + esc(dstr(M.window && M.window.to, true)) + ', and how hard each one hit each name on past days like it. The page leads with risk: first the eight issues and who each one hits (01), then the same numbers in the Hub’s tree-map look (02), which opens on All issues. Prices come last: Today’s move is the last button above the map, and a name’s card shows its price under its risks.</p>' +
     '<h3>01 · The eight issues</h3><p>One card per issue, highest odds first. Hit hardest = the ' + HARD_N + ' names with the biggest median fall on that issue’s past days; Holds up best = the ' + BEST_N + ' with the smallest fall or a rise. The bars share one scale across all eight cards, so a short bar means that issue barely moves the name. A name with thin data (a new listing) or a number borrowed from its group is listed under the card, not ranked. On a phone the card shows the ticker and the number only. Tap an issue to colour the map by it; tap a name to open that issue on the map with the name’s card.</p>' +
+    '<h3>Against the S&amp;P 500</h3><p>The switch over the eight issues (and its twin over the map) shows the same issues against the market. For each name the markets session takes its move minus the S&amp;P 500 fund’s (SPY) move on each of the issue’s past days and gives the median of those gaps, so it is not simply one median minus the other. Green = it beat the S&amp;P 500 on those days, red = it fell more. Each issue card shows the S&amp;P 500’s own median move on those days in both views. All issues against the S&amp;P 500 = odds × that gap, added up over the ' + NWORD[nMkt()] + ' issues measured against the market; power delays rest on our judgment, so it has no market comparison and keeps its plain numbers. A name with a borrowed number on any measured issue is dimmed there and not ranked; SPY itself is the yardstick and is never ranked. Tile size does not change. The page remembers the switch in this browser.</p>' +
     '<h3>Tile size</h3><p>Odds × past hit, added up over the eight issues (the “Most at risk” number), plus 2.5 so the funds stay readable. Bigger tile = more at risk. Sizes do not change when you switch the colour.</p>' +
     '<h3>Colour</h3><p>The Hub’s one green and one red. More dots = a bigger number; a solid tile = the 85th-percentile number on screen or more. The number on each tile and in every list wears the same colour: green for a rise, red for a fall. A tile names its company under the number when it fits (Today’s move after the close shows the after-hours move there instead, “AH”), never a price. Today’s move = in the session, the live move vs the previous close (the Hub’s own rule); after the close, the day’s move (the close vs the close before), with any after-hours print shown apart (“AH” on the tile, “After hours” on the card); before the open, the pre-market move, labelled. All issues = odds × past hit, added up. An issue = the median move on that issue’s past days.</p>' +
     '<h3>Dim tile</h3><p>Today: no trade yet in this session (or no live price at all), so it shows its last close and that day’s move. An issue: the name had no bar on those days and borrows its group’s median, or its number rests on thin data.</p>' +
@@ -917,7 +1000,8 @@ function tipText(t) {
   if (c) {
     const e = (IDX.edge[c.id] || {})[t];
     if (e) {
-      L.push(c.short + " (" + odds(c.odds && c.odds.p) + "): " + pct(e.hit) + basisWord(e));
+      if (hasMkt(c.id) && t !== BENCH) L.push(c.short + " (" + odds(c.odds && c.odds.p) + "): " + (vsOf(e) != null ? pct(vsOf(e)) + " vs the S&P 500 (" + spyPct(spyHit(c.id)) + " on those days) · its own move " + pct(e.hit) : pct(e.hit) + " · no market comparison") + basisWord(e));
+      else L.push(c.short + " (" + odds(c.odds && c.odds.p) + "): " + pct(e.hit) + basisWord(e));
       if (num(e.landing) != null) { const fh = fromHere(e.landing, t); L.push("Lands " + px(e.landing) + (fh != null ? " · " + pct(fh) + " from here" : "")); }
     } else {
       const j = judgment(t, c.id);
@@ -925,6 +1009,7 @@ function tipText(t) {
       else if (noDay(t, c.id)) L.push(c.short + ": no past day since it listed " + dstr(co.listed_from, true));
     }
   }
+  if (relOn() && t !== BENCH) { const rv = riskVs(t); L.push("All issues vs the S&P 500 " + pct(rv.v) + (rv.miss ? " · " + (rv.n - rv.miss) + " of " + rv.n + " issues measured" : "")); }
   if (r) L.push("All eight issues " + pct((num(r.up) || 0) - (num(r.down) || 0)) + " · rank " + r.rank + " of " + (M.risk || []).length);
   if (co.thin) L.push("Thin data: listed " + dstr(co.thin.since || co.listed_from, true) + ", " + (co.thin.sessions || "few") + " sessions of bars");
   const d = dayOf(t);
@@ -964,6 +1049,16 @@ function selectCo(t, fromList) {
     const p = $("#mappanel"), r = p.getBoundingClientRect();
     if (r.top < 0 || r.top > innerHeight * 0.5) p.scrollIntoView({ behavior: "smooth", block: "start" });
   }
+}
+/* The switch: the same issue numbers, plain or against the S&P 500. Remembered per browser. */
+function syncRel() {
+  document.querySelectorAll("[data-rel]").forEach((b) => b.classList.toggle("on", (b.dataset.rel === "1") === relOn()));
+  document.querySelectorAll("[data-relbox]").forEach((el) => { el.hidden = !HAS_VS || (el.dataset.relbox === "map" && S.lens === "today"); });
+}
+function setRel(on) {
+  S.rel = !!on;
+  try { localStorage.setItem("catmap.rel", S.rel ? "spy" : "own"); } catch (e) {}
+  renderBoard(); renderHead(); paint(); renderSide(false);
 }
 function setView(v) {
   S.view = v === "tilt" ? "tilt" : "flat";
@@ -1100,9 +1195,10 @@ async function pollReg() {
 const tip = $("#tip");
 const coarse = window.matchMedia ? window.matchMedia("(pointer:coarse)") : { matches: false };
 document.addEventListener("click", (ev) => {
-  const el = ev.target.closest("[data-lens],[data-t],[data-co],[data-x],[data-view]");
+  const el = ev.target.closest("[data-lens],[data-t],[data-co],[data-x],[data-view],[data-rel]");
   if (coarse.matches) tip.classList.remove("on");
   if (!el || !IDX) return;
+  if (el.dataset.rel != null) { setRel(el.dataset.rel === "1"); return; }
   if (el.dataset.view) { setView(el.dataset.view); return; }
   if (el.dataset.lens) {
     setLens(el.dataset.lens, !!el.dataset.keep);
@@ -1133,6 +1229,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) poll
 
 async function init() {
   try { if (localStorage.getItem("catmap.view") === "tilt") S.view = "tilt"; } catch (e) {}
+  try { if (localStorage.getItem("catmap.rel") === "spy") S.rel = true; } catch (e) {}
   readHash();
   setView(S.view);
   await loadMap();
