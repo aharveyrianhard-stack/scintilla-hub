@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <base href="/">
-<!-- TRIAL COPY (27 Sep): company view round 3 (R3, candidate/company-view-r3-20260927, built from a3e42b4) served beside the live Hub for Alan to try. The live page at / is unchanged. -->
+<!-- TRIAL COPY (27 Sep): company view round 3 (R3, candidate/company-view-r3-20260927, built from 18ba5e6) served beside the live Hub for Alan to try. The live page at / is unchanged. -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>SCINTILLA</title>
@@ -33301,6 +33301,193 @@ body.gwx-motion .gwx-pct{opacity:1}
   .cv-side .rtabs{flex-wrap:wrap !important;overflow:visible !important}
 }
 </style>
+<script>
+/* WAKE ON REFRESH (24 Dec 2026, coordinator). Alan, 23 Dec ~23:25 ET in the market chat: "If it's just on command and it
+   can be like that, 40 cents each time, dude, it's totally cool." and "paying for the minutes that is awake seems fine."
+   THE BEDTIME: the four data computers (candle shop, counter, Geiger robot, ticker) sleep outside Mon-Fri 03:50-21:15
+   New York time, so all weekend too (database: fly_awake_now, and the ten-minute fly_sleep_tick that starts/stops them).
+   THE RULE: in the bedtime, a person opening or refreshing this page, or touching it, asks the database to wake them
+   (POST rpc/fly_wake_request). One ask keeps them up 45 minutes; asking again while the page is in use stretches that;
+   the database stops at 5 hours a night (~8 cents an hour, so at most ~40 cents a night [ESTIMATE]). The Hub's own
+   loaders then fill in by themselves: measured 23 Dec 22:51, Favorites, Geiger and RSI ~1 minute after a wake, prices ~2.
+   NEVER WAKES: this page inside another page (a Station pane), a test browser (navigator.webdriver), a page that loads
+   hidden, and the 3-5 am night reload (RM1; hubKeepPlace marks it). Those only look (GET /universe on the chart
+   service, 4 KB) and, if the computers sleep, say so on a line at the bottom; a tap anywhere wakes them.
+   OFF: delete this script; the database half comes off with staging/hub-wake-on-refresh-20261224/ROLLBACK.txt. */
+function scWakeClock(d) {
+  const p = {};
+  new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+    .formatToParts(d).forEach((x) => { p[x.type] = x.value; });
+  return { day: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(p.weekday), min: (Number(p.hour) % 24) * 60 + Number(p.minute) };
+}
+function scWakeBedtime(d) {
+  /* the database's rule (fly_awake_now): awake Mon-Fri from 03:50 (minute 230) to 21:15 (minute 1275), New York time */
+  const c = scWakeClock(d);
+  return !(c.day >= 1 && c.day <= 5 && c.min >= 230 && c.min < 1275);
+}
+function scWakeBackAt(d) {
+  /* when the schedule wakes them by itself: "03:50" for the next morning, "Mon 03:50" across a weekend */
+  const c = scWakeClock(d);
+  if (c.day >= 1 && c.day <= 5 && c.min < 230) return "03:50";
+  let j = (c.day + 1) % 7;
+  while (j === 0 || j === 6) j = (j + 1) % 7;
+  return j === (c.day + 1) % 7 ? "03:50" : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][j] + " 03:50";
+}
+function scWakeLoadPlan(o) {
+  /* what a page load does: "none" (daytime, or inside another page), "look" (only say if they sleep), "wake" */
+  if (o.framed || !o.bedtime) return "none";
+  if (o.webdriver || o.hidden || o.autoReload) return "look";
+  return "wake";
+}
+(function () {
+  try {
+    let framed = true;
+    try { framed = window.self !== window.top; } catch (_) {}
+    if (framed) return;
+    let autoReload = false;
+    try {
+      const t = Number(sessionStorage.getItem("sc.wake.auto")) || 0;
+      sessionStorage.removeItem("sc.wake.auto");
+      autoReload = t > 0 && Date.now() - t < 180000;
+    } catch (_) {}
+    /* RM1's night reload calls hubKeepPlace() right before location.reload(): mark it, so that reload only looks */
+    try {
+      if (typeof hubKeepPlace === "function" && !hubKeepPlace.scWakeMarked) {
+        const keep = hubKeepPlace;
+        const marked = function () {
+          try { sessionStorage.setItem("sc.wake.auto", String(Date.now())); } catch (_) {}
+          return keep.apply(this, arguments);
+        };
+        marked.scWakeMarked = true;
+        hubKeepPlace = marked;
+      }
+    } catch (_) {}
+    const webdriver = !!navigator.webdriver;
+    const RPC = "https://wadinxqplrggagkvrdag.supabase.co/rest/v1/rpc/fly_wake_request";
+    const KEY = window.SC_ANON_KEY || (typeof ANON !== "undefined" ? ANON : "");
+    const api = () => window.SC_CHART_API || "https://scintilla-massive-chart-api.fly.dev";
+    const WAKING = "Waking the data. Favorites, Geiger and RSI in about a minute, prices in about two.";
+    let box = null, lastAsk = 0, lastState = "", hideTimer = 0, looking = false, lastLook = 0, watchRun = 0;
+    function kind() { return box && !box.hidden ? box.dataset.kind : ""; }
+    function show(k, text, button) {
+      try {
+        if (!box) {
+          const st = document.createElement("style");
+          st.textContent = "#scWake{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);" +
+            "z-index:2147483000;max-width:min(92vw,760px);box-sizing:border-box;display:flex;align-items:center;gap:12px;" +
+            "padding:9px 14px;border-radius:12px;background:rgba(14,17,22,.95);color:#e8ecf1;border:1px solid rgba(255,255,255,.16);" +
+            "box-shadow:0 6px 22px rgba(0,0,0,.4);font:600 13px/1.4 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif}" +
+            "#scWake[hidden]{display:none}#scWake button{font:inherit;flex:0 0 auto;padding:5px 12px;border-radius:8px;cursor:pointer;" +
+            "color:#e8ecf1;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.3)}";
+          document.head.appendChild(st);
+          box = document.createElement("div");
+          box.id = "scWake";
+          box.setAttribute("role", "status");
+          box.setAttribute("aria-live", "polite");
+          document.body.appendChild(box);
+        }
+        clearTimeout(hideTimer);
+        box.dataset.kind = k;
+        box.textContent = "";
+        const s = document.createElement("span");
+        s.textContent = text;
+        box.appendChild(s);
+        if (button) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.textContent = button;
+          b.addEventListener("click", () => ask(true));
+          box.appendChild(b);
+        }
+        box.hidden = false;
+      } catch (_) {}
+    }
+    function hide(afterMs) {
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => { try { if (box) { box.hidden = true; box.dataset.kind = ""; } } catch (_) {} }, afterMs || 0);
+    }
+    function look(timeoutMs) {
+      /* one GET of the chart service's small list: true if a computer answers in time. A sleeping one never does. */
+      const ctl = typeof AbortController === "function" ? new AbortController() : null;
+      const t = setTimeout(() => { try { if (ctl) ctl.abort(); } catch (_) {} }, timeoutMs);
+      return fetch(api() + "/universe", { cache: "no-store", signal: ctl ? ctl.signal : undefined })
+        .then((r) => { clearTimeout(t); return r.ok; }, () => { clearTimeout(t); return false; });
+    }
+    function watchWake() {
+      /* after a wake: look every 10 s for up to 4 minutes, then say what happened */
+      const run = ++watchRun, until = Date.now() + 240000;
+      const step = () => {
+        if (run !== watchRun) return;
+        look(8000).then((up) => {
+          if (run !== watchRun) return;
+          if (up) { show("awake", "Data awake. Favorites, Geiger and RSI are filling in."); hide(30000); return; }
+          if (Date.now() > until) { show("late", "The data hasn't woken yet.", "Try again"); return; }
+          setTimeout(step, 10000);
+        });
+      };
+      setTimeout(step, 4000);
+    }
+    function ask(forced) {
+      if (webdriver) return;
+      const now = Date.now();
+      const fine = lastState === "waking" || lastState === "extended" || lastState === "awake";
+      if (now - lastAsk < (fine && !forced ? 300000 : 15000)) return;
+      lastAsk = now;
+      fetch(RPC, { method: "POST", cache: "no-store", headers: { apikey: KEY, Authorization: "Bearer " + KEY, "Content-Type": "application/json" }, body: "{}" })
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error("http " + r.status))))
+        .then((j) => {
+          lastState = (j && j.state) || "";
+          if (lastState === "waking") { show("waking", WAKING); watchWake(); return; }
+          if (lastState === "capped") {
+            show("capped", "Tonight's 5-hour limit for night data is used up. Back by itself at " + scWakeBackAt(new Date()) + ".");
+            return;
+          }
+          /* already up, or just asked a moment ago (a refresh): a quick look says whether they are still starting */
+          const was = kind();
+          look(3000).then((up) => {
+            if (!up) { show("waking", WAKING); watchWake(); }
+            else if (was === "asleep" || was === "late" || was === "error" || was === "waking") {
+              show("awake", "Data awake. Favorites, Geiger and RSI are filling in."); hide(30000);
+            }
+          });
+        })
+        .catch(() => { lastState = "error"; show("error", "Couldn't reach the switch that wakes the data.", "Try again"); });
+    }
+    function lookAndSay() {
+      if (looking) return;
+      looking = true;
+      lastLook = Date.now();
+      look(8000).then((up) => {
+        looking = false;
+        if (up) { if (kind() === "asleep") hide(0); return; }
+        if (scWakeBedtime(new Date()) && (!kind() || kind() === "asleep")) {
+          show("asleep", "Data asleep until " + scWakeBackAt(new Date()) + ". Tap anywhere to wake it (about a minute).",
+            webdriver ? "" : "Wake now");
+        }
+      });
+    }
+    const plan = scWakeLoadPlan({ framed: false, bedtime: scWakeBedtime(new Date()), webdriver, autoReload,
+      hidden: document.visibilityState === "hidden" });
+    if (plan === "wake") ask(false);
+    else if (plan === "look") lookAndSay();
+    ["pointerdown", "keydown", "touchstart", "wheel"].forEach((ev) => {
+      try {
+        window.addEventListener(ev, () => { try { if (scWakeBedtime(new Date())) ask(false); } catch (_) {} }, { passive: true, capture: true });
+      } catch (_) {}
+    });
+    setInterval(() => {
+      try {
+        if (!scWakeBedtime(new Date())) {
+          if (kind() === "asleep" || kind() === "capped" || kind() === "late") hide(0);
+          return;
+        }
+        /* a page left open into the bedtime says so: one small look every 5 minutes while nothing else is on the line */
+        if ((!kind() || kind() === "asleep") && Date.now() - lastLook > 300000 && Date.now() - lastAsk > 300000) lookAndSay();
+      } catch (_) {}
+    }, 60000);
+  } catch (_) {}
+})();
+</script>
 <div id="trialBanner" style="position:fixed;left:50%;transform:translateX(-50%);bottom:10px;z-index:100000;background:#1E1E23;border:1px solid #8A8A92;color:#D2D2D2;font:600 12px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.08em;padding:6px 14px;border-radius:4px;pointer-events:none">TRIAL · company view round 3 · click any name · the live Hub is unchanged</div>
 </body>
 </html>
