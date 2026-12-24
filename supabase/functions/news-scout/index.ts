@@ -18,7 +18,11 @@
 //                         from the headline watch's own code so both producers judge "same story" alike; parity.ts checks they agree.
 //                         Other producers' cards are not counted on purpose: an X post or a lane's ring is often unconfirmed, and a desk
 //                         reporting it is news. If the read of recent cards fails, every card is sent.
+// 23 Dec 2026: DESK STORIES FROM OUR OWN COLLECTOR (desk.ts). FMP's latest list tags an article with ONE symbol, and a desk story tagged with a
+//                         symbol outside the universe (BNO for oil, AAAU for gold, VOO for the S&P 500) was dropped: 120 of 618 in 14-21 Dec.
+//                         With app_config news_desk_fill = '1' the desk stories public.news holds on our companies are read as one more list.
 import { cardOf, sameAs, STORY_H, type StoryCard } from "./story.ts";
+import { deskArticles, deskQuery, DESK_WINDOW_S } from "./desk.ts";
 const SB =Deno.env.get("SUPABASE_URL") || "", SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const H = { apikey: SERVICE, Authorization: "Bearer " + SERVICE, "content-type": "application/json" };
 const J = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
@@ -64,26 +68,38 @@ Deno.serve(async (req) => {
   if (!(await authorized(req))) return J({ error: "unauthorized" }, 401);
   try {
     const now = Math.floor(Date.now() / 1000), dry = new URL(req.url).searchParams.get("dry") === "1";
-    const cfg = await pg("app_config?select=key,value&key=in.(FMP_KEY,fmp_enabled)"); const C: Record<string, string> = {}; for (const r of cfg) C[r.key] = String(r.value || "").replace(/"/g, "").trim();
+    const cfg = await pg("app_config?select=key,value&key=in.(FMP_KEY,fmp_enabled,news_desk_fill)"); const C: Record<string, string> = {}; for (const r of cfg) C[r.key] = String(r.value || "").replace(/"/g, "").trim();
     if (!C.FMP_KEY || C.fmp_enabled !== "1") return J({ skipped: "fmp off" });
     const [fol, uni] = await Promise.all([rpc("push_followed"), pg("fmp_full_universe?select=ticker")]);
     const followed = new Set((fol || []).map((r: { ticker: string }) => r.ticker)), universe = new Set((uni || []).map((r: { ticker: string }) => r.ticker));
     const counts: Record<string, unknown> = {}; const groups = new Map<string, { source: string; title: string; url: string; site: string; text: string; t: number; cls: string; lane: string; tickers: Set<string>; lang: string; rel: string; titles: Set<string> }>();
+    // one article into its group (same title, or the same wire release); the group's key when the article is taken, "" when it is not
+    const add = (a: { title?: unknown; url?: unknown; site?: unknown; publisher?: unknown; text?: unknown; symbol?: unknown }, lane: string, t: number, maxAge: number) => {
+      const cls = classOf(a as { site?: string; publisher?: string; title?: string }); if (!cls) return "";
+      if (!t || t > now + 300 || now - t > maxAge) return "";
+      const nt = normTitle(String(a.title)), rel = release(String(a.url || "")), gk = rel ? "rel|" + rel.id : nt; let g = groups.get(gk);
+      if (!g) { g = { source: String(a.publisher || a.site || ""), title: String(a.title), url: String(a.url || ""), site: String(a.site || "").toLowerCase().replace(/^www\./, ""), text: String(a.text || ""), t, cls, lane, tickers: new Set(), lang: rel ? rel.lang : "", rel: rel ? rel.id : "", titles: new Set() }; groups.set(gk, g); }
+      else if (rel && rel.lang === "en" && g.lang !== "en") { g.title = String(a.title); g.url = String(a.url || ""); g.text = String(a.text || ""); g.source = String(a.publisher || a.site || ""); g.lang = "en"; }   // the English copy wins
+      if (rel && nt.length >= 16) g.titles.add(nt);   // each copy's title as the old cards keyed it (short ones, e.g. a Korean title that keeps only 'nev', could match another card)
+      if (a.symbol) g.tickers.add(String(a.symbol));
+      return gk;
+    };
     await Promise.all(SOURCES.map(async ([lane, path]) => {
       const r = await fetch(FMP + path + "&apikey=" + encodeURIComponent(C.FMP_KEY), { signal: AbortSignal.timeout(12000) });
       if (!r.ok) { counts[lane] = "http " + r.status; return; }
-      const rows = await r.json(); let kept = 0;
-      for (const a of Array.isArray(rows) ? rows : []) {
-        const cls = classOf(a); if (!cls) continue;
-        const t = fmpEpoch(a.publishedDate); if (!t || t > now + 300 || now - t > MAX_AGE_S) continue;
-        const nt = normTitle(a.title), rel = release(String(a.url || "")), gk = rel ? "rel|" + rel.id : nt; let g = groups.get(gk);
-        if (!g) { g = { source: a.publisher || a.site || "", title: String(a.title), url: a.url || "", site: String(a.site || "").toLowerCase().replace(/^www\./, ""), text: String(a.text || ""), t, cls, lane, tickers: new Set(), lang: rel ? rel.lang : "", rel: rel ? rel.id : "", titles: new Set() }; groups.set(gk, g); kept++; }
-        else if (rel && rel.lang === "en" && g.lang !== "en") { g.title = String(a.title); g.url = a.url || ""; g.text = String(a.text || ""); g.source = a.publisher || a.site || ""; g.lang = "en"; }   // the English copy wins
-        if (rel && nt.length >= 16) g.titles.add(nt);   // each copy's title as the old cards keyed it (short ones, e.g. a Korean title that keeps only 'nev', could match another card)
-        if (a.symbol) g.tickers.add(String(a.symbol));
-      }
-      counts[lane] = { read: Array.isArray(rows) ? rows.length : 0, kept };
+      const rows = await r.json(), before = groups.size;   // the loop has no await: lanes never interleave inside it
+      for (const a of Array.isArray(rows) ? rows : []) add(a, lane, fmpEpoch(a.publishedDate), MAX_AGE_S);
+      counts[lane] = { read: Array.isArray(rows) ? rows.length : 0, kept: groups.size - before };
     }));
+    // 23 Dec: desk stories our collector holds on our companies (desk.ts). After the FMP lists, so a story in both keeps FMP's own wording and adds our companies.
+    const deskGk = new Set<string>(), deskKeys = new Set<string>();   // the groups this list started or added companies to, and their card keys (named in the reply)
+    if (C.news_desk_fill === "1") {
+      try {
+        const rows = await pg(deskQuery(DESK, now)), before = groups.size;
+        for (const a of deskArticles(rows || [], universe)) { const gk = add(a, "stock", a.t, DESK_WINDOW_S); if (gk) deskGk.add(gk); }
+        counts.desk = { read: Array.isArray(rows) ? rows.length : 0, kept: groups.size - before, joined: deskGk.size - (groups.size - before) };
+      } catch (e) { counts.desk = "error " + String(e).slice(0, 160); }   // a failed read never holds back the FMP cards
+    }
     // level by his lists; a named stock outside the universe is not on his map at all
     const out: Array<Record<string, unknown>> = [];
     for (const [nt, g] of groups) {
@@ -96,6 +112,7 @@ Deno.serve(async (req) => {
       if ((g.lane === "press" || g.cls === "wire") && !g.tickers.size) continue;   // 20 Dec: whichever list it came from   // 2 Nov: a press release naming none of our companies is filler ("Crédit Agricole Brie Picardie : déclaration hebdomadaire"). Alan: "I don't want spam and filler"
       const shown = (mine.length ? mine : known).slice(0, 3);
       const key = "news|" + (await sha(g.rel ? "rel|" + g.rel : nt)), walled = WALLED.has(g.site) && !!g.text;
+      if (deskGk.has(nt)) deskKeys.add(key);
       const alt: string[] = []; for (const x of g.titles) alt.push("news|" + (await sha(x)));   // the keys its copies had before 20 Dec
       out.push({ key, summary: g.text.slice(0, 700) || null, source_url: g.url || null, level, kind: g.lane === "market" ? "macro" : g.cls === "wire" || g.lane === "press" ? "press" : "news", ticker: shown.join(" · ") || null, title: g.title.slice(0, 300), source: String(g.source).slice(0, 60), url: walled ? READ_PAGE + "?k=" + encodeURIComponent(key) : g.url, event_at: new Date(g.t * 1000).toISOString(), alt });
     }
@@ -131,9 +148,10 @@ Deno.serve(async (req) => {
     // the day's move on the first name, from the same paid feed
     const syms = [...new Set(fresh.map((o) => String(o.ticker || "").split(" · ")[0]).filter(Boolean))].slice(0, 60);
     if (syms.length) { try { const q = await (await fetch(FMP + "batch-quote?symbols=" + encodeURIComponent(syms.join(",")) + "&apikey=" + encodeURIComponent(C.FMP_KEY), { signal: AbortSignal.timeout(8000) })).json(); const pct = new Map((Array.isArray(q) ? q : []).map((r: { symbol: string; changePercentage: number }) => [r.symbol, r.changePercentage])); for (const o of fresh) { const v = pct.get(String(o.ticker || "").split(" · ")[0]); if (typeof v === "number" && Number.isFinite(v)) o.pct = Math.round(v * 100) / 100; } } catch (_) { /* a card without its percent is still a card */ } }
-    if (dry) return J({ counts, dry: true, same, skipped, fresh });
+    if (dry) return J({ counts, dry: true, same, skipped, fresh, desk_keys: fresh.map((o) => String(o.key)).filter((k) => deskKeys.has(k)) });
     for (const o of fresh) if (!("pct" in o)) o.pct = null;
     const ins = await pg("notify_stream?on_conflict=key", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(fresh) });
-    return J({ counts, new: Array.isArray(ins) ? ins.length : 0, level2: fresh.filter((o) => o.level === 2).length, same, skipped });
+    const desk_new = (Array.isArray(ins) ? ins : []).filter((r: { key: string }) => deskKeys.has(r.key)).map((r: { ticker: string; title: string; level: number }) => r.level + " " + r.ticker + " " + String(r.title).slice(0, 90));
+    return J({ counts, new: Array.isArray(ins) ? ins.length : 0, level2: fresh.filter((o) => o.level === 2).length, same, skipped, ...(desk_new.length ? { desk_new } : {}) });
   } catch (e) { return J({ error: String(e).slice(0, 400) }, 500); }
 });
