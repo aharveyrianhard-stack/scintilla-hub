@@ -21,8 +21,14 @@
 // 23 Dec 2026: DESK STORIES FROM OUR OWN COLLECTOR (desk.ts). FMP's latest list tags an article with ONE symbol, and a desk story tagged with a
 //                         symbol outside the universe (BNO for oil, AAAU for gold, VOO for the S&P 500) was dropped: 120 of 618 in 14-21 Dec.
 //                         With app_config news_desk_fill = '1' the desk stories public.news holds on our companies are read as one more list.
+// 24 Dec 2026: THE COMPANY ON THE CARD IS THE ONE THE HEADLINE IS ABOUT (tags.ts; the market session found "4 Reasons Why Nvidia's Biggest Fan
+//                         on Wall Street Cut His Stock Target" on the phone as TGT and "Robinhood Stock Is Rising After It Made the Most Tesla Move
+//                         Imaginable" as TSLA). With app_config news_tag_check = '1' each story that names one of our companies is checked before
+//                         its level is set: relabelled, or not carded when none of the companies it carried is really in it. 30-day replay:
+//                         68 of 3,448 cards change, all read by eye. ?dry=1&tags=1 runs the check on a dry call without the switch.
 import { cardOf, sameAs, STORY_H, type StoryCard } from "./story.ts";
 import { deskArticles, deskQuery, DESK_WINDOW_S } from "./desk.ts";
+import { checkTags, namesFrom, type Names } from "./tags.ts";
 const SB =Deno.env.get("SUPABASE_URL") || "", SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const H = { apikey: SERVICE, Authorization: "Bearer " + SERVICE, "content-type": "application/json" };
 const J = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
@@ -61,14 +67,15 @@ export function fmpEpoch(s: unknown) { const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\
 async function pg(path: string, init: RequestInit = {}) { const r = await fetch(SB + "/rest/v1/" + path, { ...init, headers: { ...H, ...(init.headers || {}) } }); const text = await r.text(); if (!r.ok) throw new Error(path.split("?")[0] + " -> " + r.status + " " + text.slice(0, 200)); return text ? JSON.parse(text) : null; }
 const rpc = (fn: string, args: Record<string, unknown> = {}) => pg("rpc/" + fn, { method: "POST", body: JSON.stringify(args) });
 let cronKeyYes: { b: string; until: number } | null = null;
+let namesCache: { at: number; names: Names } | null = null;   // 24 Dec: company names for tags.ts, read once an hour
 async function authorized(req: Request) { const b = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, ""); if (!b) return false; if (b === SERVICE) return true; if (cronKeyYes && cronKeyYes.b === b && Date.now() < cronKeyYes.until) return true; try { if ((await rpc("push_cron_key_ok", { k: b })) === true) { cronKeyYes = { b, until: Date.now() + 600_000 }; return true; } } catch (_) { /* a failed lookup is a no */ } return false; }
 async function sha(s: string) { const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)); return Array.from(new Uint8Array(d).slice(0, 12)).map((b) => b.toString(16).padStart(2, "0")).join(""); }
 
 Deno.serve(async (req) => {
   if (!(await authorized(req))) return J({ error: "unauthorized" }, 401);
   try {
-    const now = Math.floor(Date.now() / 1000), dry = new URL(req.url).searchParams.get("dry") === "1";
-    const cfg = await pg("app_config?select=key,value&key=in.(FMP_KEY,fmp_enabled,news_desk_fill)"); const C: Record<string, string> = {}; for (const r of cfg) C[r.key] = String(r.value || "").replace(/"/g, "").trim();
+    const now = Math.floor(Date.now() / 1000), qs = new URL(req.url).searchParams, dry = qs.get("dry") === "1";
+    const cfg = await pg("app_config?select=key,value&key=in.(FMP_KEY,fmp_enabled,news_desk_fill,news_tag_check)"); const C: Record<string, string> = {}; for (const r of cfg) C[r.key] = String(r.value || "").replace(/"/g, "").trim();
     if (!C.FMP_KEY || C.fmp_enabled !== "1") return J({ skipped: "fmp off" });
     const [fol, uni] = await Promise.all([rpc("push_followed"), pg("fmp_full_universe?select=ticker")]);
     const followed = new Set((fol || []).map((r: { ticker: string }) => r.ticker)), universe = new Set((uni || []).map((r: { ticker: string }) => r.ticker));
@@ -100,9 +107,28 @@ Deno.serve(async (req) => {
         counts.desk = { read: Array.isArray(rows) ? rows.length : 0, kept: groups.size - before, joined: deskGk.size - (groups.size - before) };
       } catch (e) { counts.desk = "error " + String(e).slice(0, 160); }   // a failed read never holds back the FMP cards
     }
+    // 24 Dec: the names that say which company a story is about (tags.ts); a failed read never holds back a card
+    let names: Names | null = null; const tagN = { checked: 0, relabelled: 0, dropped: 0 }, tagDropped: string[] = [], tagFix = new Map<string, string>();
+    if (C.news_tag_check === "1" || (dry && qs.get("tags") === "1")) {
+      try {
+        if (!namesCache || Date.now() - namesCache.at > 3600000) {
+          const nm = namesFrom(await pg("company_profile?select=ticker,name,is_etf,is_fund"));
+          if (nm.size < 400) throw new Error("only " + nm.size + " company names");   // an empty read would drop every S, SO, TGT card
+          namesCache = { at: Date.now(), names: nm };
+        }
+        names = namesCache.names; counts.tags = tagN;
+      } catch (e) { counts.tags = "error " + String(e).slice(0, 160); }
+    }
     // level by his lists; a named stock outside the universe is not on his map at all
     const out: Array<Record<string, unknown>> = [];
     for (const [nt, g] of groups) {
+      let fixed = "";
+      if (names && g.tickers.size && [...g.tickers].some((x) => universe.has(x))) {   // only a story on our companies: no card is ever added
+        tagN.checked++;
+        const r = checkTags(g, names, universe);
+        if (r.skip) { tagN.dropped++; tagDropped.push(r.before.join(" · ") + " | " + g.title.slice(0, 90) + " | " + r.why); continue; }
+        if (r.changed) { tagN.relabelled++; fixed = r.before.join(" · ") + " -> " + [...r.tickers].join(" · ") + " | " + r.why; g.tickers = r.tickers; }
+      }
       const mine = [...g.tickers].filter((x) => followed.has(x)), known = [...g.tickers].filter((x) => universe.has(x));
       let level = 0;
       if (mine.length) level = 2; else if (known.length) level = 1;
@@ -113,15 +139,17 @@ Deno.serve(async (req) => {
       const shown = (mine.length ? mine : known).slice(0, 3);
       const key = "news|" + (await sha(g.rel ? "rel|" + g.rel : nt)), walled = WALLED.has(g.site) && !!g.text;
       if (deskGk.has(nt)) deskKeys.add(key);
+      if (fixed) tagFix.set(key, fixed + " | " + g.title.slice(0, 90));
       const alt: string[] = []; for (const x of g.titles) alt.push("news|" + (await sha(x)));   // the keys its copies had before 20 Dec
       out.push({ key, summary: g.text.slice(0, 700) || null, source_url: g.url || null, level, kind: g.lane === "market" ? "macro" : g.cls === "wire" || g.lane === "press" ? "press" : "news", ticker: shown.join(" · ") || null, title: g.title.slice(0, 300), source: String(g.source).slice(0, 60), url: walled ? READ_PAGE + "?k=" + encodeURIComponent(key) : g.url, event_at: new Date(g.t * 1000).toISOString(), alt });
     }
-    if (!out.length) return J({ counts, new: 0 });
+    const tagOut = (keys: string[]) => ({ ...(tagDropped.length ? { tag_dropped: tagDropped.slice(0, 10) } : {}), ...(keys.some((k) => tagFix.has(k)) ? { tag_fixes: keys.filter((k) => tagFix.has(k)).map((k) => tagFix.get(k)) } : {}) });
+    if (!out.length) return J({ counts, new: 0, ...tagOut([]) });
     const all = [...new Set(out.flatMap((o) => [String(o.key), ...(o.alt as string[])]))], seen = new Set<string>();
     for (let i = 0; i < all.length; i += 80) { const have = await pg("notify_stream?select=key&key=in.(" + all.slice(i, i + 80).map((k) => encodeURIComponent(k)).join(",") + ")"); for (const r of have || []) seen.add(r.key); }   // in pieces: the address stays short
     let fresh = out.filter((o) => !seen.has(String(o.key)) && !(o.alt as string[]).some((k) => seen.has(k))).sort((a, b) => String(a.event_at).localeCompare(String(b.event_at)));
     for (const o of fresh) delete o.alt;   // not a column
-    if (!fresh.length) return J({ counts, new: 0 });
+    if (!fresh.length) return J({ counts, new: 0, ...tagOut([]) });
     // one story, one card: not again when Headlines or news-scout carded this company's story in the last 12 h (story.ts)
     let same = 0; const skipped: unknown[] = [];
     const cand = fresh.map((o) => cardOf({ title: o.title, ticker: o.ticker, source: "" }));
@@ -140,7 +168,7 @@ Deno.serve(async (req) => {
       });
       fresh = keep;
     }
-    if (!fresh.length) return J({ counts, new: 0, same, skipped });
+    if (!fresh.length) return J({ counts, new: 0, same, skipped, ...tagOut([]) });
     // one phone ping per name per ten minutes
     const since = new Date(Date.now() - THROTTLE_MIN * 60000).toISOString();
     const recent = await pg("notify_stream?select=ticker&level=gte.2&ticker=not.is.null&at=gte." + encodeURIComponent(since)); const busy = new Set<string>(); for (const r of recent || []) for (const x of String(r.ticker).split(" · ")) busy.add(x);
@@ -148,10 +176,10 @@ Deno.serve(async (req) => {
     // the day's move on the first name, from the same paid feed
     const syms = [...new Set(fresh.map((o) => String(o.ticker || "").split(" · ")[0]).filter(Boolean))].slice(0, 60);
     if (syms.length) { try { const q = await (await fetch(FMP + "batch-quote?symbols=" + encodeURIComponent(syms.join(",")) + "&apikey=" + encodeURIComponent(C.FMP_KEY), { signal: AbortSignal.timeout(8000) })).json(); const pct = new Map((Array.isArray(q) ? q : []).map((r: { symbol: string; changePercentage: number }) => [r.symbol, r.changePercentage])); for (const o of fresh) { const v = pct.get(String(o.ticker || "").split(" · ")[0]); if (typeof v === "number" && Number.isFinite(v)) o.pct = Math.round(v * 100) / 100; } } catch (_) { /* a card without its percent is still a card */ } }
-    if (dry) return J({ counts, dry: true, same, skipped, fresh, desk_keys: fresh.map((o) => String(o.key)).filter((k) => deskKeys.has(k)) });
+    if (dry) return J({ counts, dry: true, same, skipped, fresh, desk_keys: fresh.map((o) => String(o.key)).filter((k) => deskKeys.has(k)), ...tagOut(fresh.map((o) => String(o.key))) });
     for (const o of fresh) if (!("pct" in o)) o.pct = null;
     const ins = await pg("notify_stream?on_conflict=key", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(fresh) });
     const desk_new = (Array.isArray(ins) ? ins : []).filter((r: { key: string }) => deskKeys.has(r.key)).map((r: { ticker: string; title: string; level: number }) => r.level + " " + r.ticker + " " + String(r.title).slice(0, 90));
-    return J({ counts, new: Array.isArray(ins) ? ins.length : 0, level2: fresh.filter((o) => o.level === 2).length, same, skipped, ...(desk_new.length ? { desk_new } : {}) });
+    return J({ counts, new: Array.isArray(ins) ? ins.length : 0, level2: fresh.filter((o) => o.level === 2).length, same, skipped, ...(desk_new.length ? { desk_new } : {}), ...tagOut((Array.isArray(ins) ? ins : []).map((r: { key: string }) => r.key)) });
   } catch (e) { return J({ error: String(e).replace(/apikey=[^&\s"')]+/gi, "apikey=REDACTED").slice(0, 400) }, 500); }   // 24 Dec: a failed FMP fetch names its whole address, key included, and this reply is stored in net._http_response
 });
