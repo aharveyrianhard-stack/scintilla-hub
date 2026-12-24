@@ -4,6 +4,8 @@
 -- The Hub (scintilla-hub hub/release-20260923, merge b5c2fee) POSTs rpc/fly_wake_request in the bedtime.
 -- Grants: fly_wake_apply = owner (postgres) only; fly_wake_request = anon, authenticated (+ owner).
 -- Undo: AlanOS workspaces/scintilla/staging/hub-wake-on-refresh-20261224/ROLLBACK.txt
+-- 24 Dec 2026 07:56 EST: short wakes (Alan, relayed by the market session): 10 minutes past the last ask (was 45), renewed when 5 or
+--   fewer are left (was 20), 180 wake minutes a night (was 300). Applied from that folder's fly_wake_apply.short-wakes.sql.
 
 -- fly_wake_apply  acl: postgres=X/postgres
 CREATE OR REPLACE FUNCTION public.fly_wake_apply(p_at timestamp with time zone DEFAULT now(), p_dry boolean DEFAULT false, p_source text DEFAULT 'hub'::text)
@@ -13,9 +15,10 @@ CREATE OR REPLACE FUNCTION public.fly_wake_apply(p_at timestamp with time zone D
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 declare
-  c_wake_min    constant int := 45;    -- a wake keeps the four computers up this long past the last ask
-  c_cap_min     constant int := 300;   -- at most this many wake minutes per night (the cost ceiling)
-  c_refresh_min constant int := 20;    -- an open wake with more than this left is left alone
+  -- 24 Dec 2026: short wakes. Alan: "I don't need it awake for hours. Like when I check in, I check a couple of things, blah, big bang boom, and I'm done."
+  c_wake_min    constant int := 10;    -- a wake keeps the four computers up this long past the last ask (was 45)
+  c_cap_min     constant int := 180;   -- at most this many wake minutes per night (the cost ceiling; was 300)
+  c_refresh_min constant int := 5;     -- an open wake with more than this left is left alone (was 20; the Hub asks at most every 5 minutes)
   v_open timestamptz; v_id bigint; v_old timestamptz; v_night date; v_used int; v_left int; v_until timestamptz;
 begin
   perform pg_advisory_xact_lock(hashtext('fly_wake_apply'));
