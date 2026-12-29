@@ -207,7 +207,7 @@ test("the page: Geiger bars on the Hub scale, the holdings bar, click again or E
   assert.match(PAGE, /data-scnav-slot/);
   assert.match(PAGE, /<!-- scnav · /, "BACK / CLOSE pair missing (run scripts/inject-scnav.py)");
   const srcs = [...PAGE.matchAll(/https?:\/\/[^"'`\s)]+/g)].map((m) => m[0]);
-  for (const u of srcs) assert.ok(/^https:\/\/(cdn\.jsdelivr\.net\/npm\/|scintilla-massive-chart-api\.fly\.dev|station\.scintillahub\.ai\/)/.test(u), "unexpected URL " + u);
+  for (const u of srcs) assert.ok(/^https:\/\/(cdn\.jsdelivr\.net\/npm\/|wadinxqplrggagkvrdag\.supabase\.co\/functions\/v1\/chart-api|station\.scintillahub\.ai\/)/.test(u), "unexpected URL " + u);
 });
 
 test("house look: every colour is a grey at or under 210, except the up / down pair; text at least 11 px", () => {

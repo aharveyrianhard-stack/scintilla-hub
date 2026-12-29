@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <base href="/">
-<!-- TRIAL COPY (27 Sep): company view round 3 (R3, candidate/company-view-r3-20260927, built from 18ba5e6) served beside the live Hub for Alan to try. The live page at / is unchanged. -->
+<!-- TRIAL COPY (27 Sep): company view round 3 (R3, candidate/company-view-r3-20260927, built from b5c2fee) served beside the live Hub for Alan to try. The live page at / is unchanged. -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>SCINTILLA</title>
@@ -5522,13 +5522,9 @@ body.tk-pinned .sc-head__wm{ visibility:hidden; }
 
 <!-- 1.1 StampLine -->
 <div class="sc-stamp">
-  <!-- Equities are served by MASSIVE (live socket + Massive-derived chart history), so the old
-       "live FMP" stamp misattributed the whole cockpit to a provider that no longer supplies any
-       equity price or OHLCV. FMP remains valid for its own lanes — fundamentals, analysts, news,
-       economic events, and the six exact-symbol non-equity instruments — but naming it here read as
-       the equity feed. The label is now driven by real feed state (see setFeedStamp) rather than
-       hard-coded, so it can never again claim a provider the Hub is not actually reading. -->
-  <span>SCINTILLA · COCKPIT — clickable · <span id="scFeedStamp">equities · MASSIVE</span></span>
+  <!-- The label is driven by real feed state and by the source name in the chart service's own answers
+       (scSrcName), never hard-coded, so it can never claim a provider the Hub is not actually reading. -->
+  <span>SCINTILLA · COCKPIT — clickable · <span id="scFeedStamp">equities</span></span>
   <span class="sc-stamp__hint">click the master tabs &amp; cohorts</span>
 </div>
 
@@ -6270,7 +6266,7 @@ async function fetchBoardRows(cohort = "ALL", fav = []) {
      narrows the BOARD's own rows to the active cohort client-side. */
   /* ── PROVIDER FIRST ────────────────────────────────────────────────────────────────────────
      Massive quotes and R2 Geiger are STARTED HERE, before any Supabase await, and are never
-     downstream of one. Both are served by the Fly chart API from R2 and touch no database, so a
+     downstream of one. Both are served by the chart service, which answers from its own memory, so a
      Supabase 503/504 cannot delay them and cannot prevent them rendering. */
   const pGeiger = scCandidateGeiger();                    // R2 via chart API. No Supabase.
   /* H2 — COHORT / SECTOR COMPARE paints as soon as the provider Geiger answers, not after the whole board pull
@@ -7031,7 +7027,7 @@ setInterval(() => { try { const x = el("coChartAsOf"); if (x && LEFT_T) coChartS
 function coChartStamp(t, range) {
   const tf = CO_STAMP_TF[coRange(range)] || "D", k = t + "|" + tf, slot = el("coChartAsOf");
   if (!slot) return;   /* D2 — the company view has no Hub-side stamp (the Station pane draws its own "last bar"): nothing to read for */
-  const paint = (ms, endMs) => { const x = el("coChartAsOf"); if (x && x.dataset.k === k) { x.textContent = scBarStamp(ms, tf, null, endMs); x.title = "newest " + tf + " bar the chart API holds for " + t + " (Massive, completed bars); the pane's price badge ticks live on top of it"; } };
+  const paint = (ms, endMs) => { const x = el("coChartAsOf"); if (x && x.dataset.k === k) { x.textContent = scBarStamp(ms, tf, null, endMs); x.title = "newest " + tf + " bar the chart API holds for " + t + " (" + scSrcName() + ", completed bars); the pane's price badge ticks live on top of it"; } };
   if (slot) slot.dataset.k = k;
   const c = CO_STAMP_AT[k];
   if (c) paint(c.ms, c.end);
@@ -7055,8 +7051,8 @@ function coChartTabHTML(t) {
     '<div class="sc-cofr__bar" role="group" aria-label="chart timeframe">' +
       CO_RANGES.map((x) => '<button type="button" class="sc-cofr__tf' + (x === r ? " on" : "") + '" aria-pressed="' + (x === r) +
         '" data-act="corange" data-r="' + x + '">' + x + "</button>").join("") +
-      '<span class="sc-cofr__src" title="the Station chart pane, embedded: the same Massive bars, clouds and RSI fan the Station draws">' +
-        '<span class="sc-cofr__asof" id="coChartAsOf">last bar …</span> · Massive</span>' +
+      '<span class="sc-cofr__src" title="the Station chart pane, embedded: the same bars, clouds and RSI fan the Station draws">' +
+        '<span class="sc-cofr__asof" id="coChartAsOf">last bar …</span> · ' + esc(scSrcName()) + '</span>' +
     "</div>" +
     '<iframe class="sc-cofr__frame" id="coChartFrame" title="' + esc(t) + ' chart (Station chart pane)" src="' +
       esc(coChartSrc(t, r, CO_CHART_RSI)) + '" referrerpolicy="no-referrer"></iframe>' +
@@ -7085,14 +7081,14 @@ function coFundLineHTML(t, row, px) {
   "</div>";
 }
 /* H2 (Alan, 25 Sep: "what is this Google's FMP source date? I thought the stock price information was from Massive").
-   Both are true, and now the screen says which is which: the price and the day's change are Massive's live quote (the
-   board's), while revenue, market cap and every table in the pane below are FMP numbers we store, dated by their last
-   write. Dates are unix seconds from fundamentals.updated_ts / company_profile.updated_ts. */
+   The screen says which is which: the price and the day's change are the board's own quote, once a minute (the source is
+   named by the chart service), while revenue, market cap and every table in the pane below are FMP numbers we store, dated
+   by their last write. Dates are unix seconds from fundamentals.updated_ts / company_profile.updated_ts. */
 function coFundSrcHTML(r) {
   const ts = [num(r && r.revAsOf), num(r && r.mcAsOf)].filter((x) => x != null && x > 0);
   const upd = ts.length ? new Date(Math.max.apply(null, ts) * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/New_York" }) : null;
-  return '<span class="sc-cofl__src" title="prices: Massive (the chart API\'s live quote, the same one the board shows) · fundamentals: FMP (Financial Modeling Prep), stored in our tables and dated by their last write">' +
-    "<i>PRICE · DAY</i>Massive · live quote &nbsp;·&nbsp; <i>FUNDAMENTALS</i>FMP · " + (upd ? "updated " + esc(upd) : "no stored date") + "</span>";
+  return '<span class="sc-cofl__src" title="prices: ' + esc(scSrcName()) + ' (the chart service\'s quote, once a minute, the same one the board shows) · fundamentals: FMP (Financial Modeling Prep), stored in our tables and dated by their last write">' +
+    "<i>PRICE · DAY</i>" + esc(scSrcName()) + " · once a minute &nbsp;·&nbsp; <i>FUNDAMENTALS</i>FMP · " + (upd ? "updated " + esc(upd) : "no stored date") + "</span>";
 }
 function coFundTabHTML(t) {
   const px = (typeof PRICES !== "undefined" && PRICES) ? PRICES[t] : null;
@@ -8542,7 +8538,7 @@ function rvolNoteHTML(rows) {
   const list = (rows || []).filter((r) => r && r.t);
   if (!list.length) return "";
   const have = list.filter((r) => r.rv != null || r.rvS != null).length;
-  return '<span class="sc-rvnote" title="relative volume (RVOL) comes from board_volume, which the minute-bar writer fills for the 590 names; a reading counts only for its own session">' +
+  return '<span class="sc-rvnote" title="relative volume (RVOL) comes from board_volume: today\'s volume against this name\'s last 20 sessions; a reading counts only for its own session">' +
     "RVOL: battery = today so far vs a usual full day · number = pace vs usual by now" +
     (have === list.length ? "" : " · " + (have ? have + " of " + list.length + " read" : "no reading yet")) + "</span>";
 }
@@ -14418,7 +14414,7 @@ const SENTI = (function () {
 
 const SENTI_CACHE = { bars: new Map(), brd: null, x: null, q: null, news: null, yt: null, calc: null, pub: null, ytc: null, macro: null, lex: null, head: null };   // ten-minute caches so re-entering the room does not re-pull the 13 MB feed
 const SENTI_TTL = 600000;
-function sentiApi() { return (typeof window !== "undefined" && window.SC_CHART_API) || "https://scintilla-massive-chart-api.fly.dev"; }
+function sentiApi() { return (typeof window !== "undefined" && window.SC_CHART_API) || ""; }
 async function sentiBars(sym) {
   const c = SENTI_CACHE.bars.get(sym); if (c && Date.now() - c.at < SENTI_TTL) return c.series;
   const curl = sentiApi() + "/candles?symbol=" + encodeURIComponent(sym) + "&tf=1d&limit=300";
@@ -20805,10 +20801,10 @@ function statsPriceHTML(data, row) {   // PRICE · SIZE · VALUE. row = the boar
   /* PRICE */
   const pc = (typeof prevClose !== "undefined" && prevClose) ? num(prevClose[t]) : null;
   const price = [
-    stRow("last", px != null ? fmtPxIdent(px) : null, "last price · Massive live quote (the board's), ticks live" + (px == null ? " · the live quote carries no price right now" : ""), null, "no reading"),
-    stRow("today", chg != null ? fmtC(chg) : null, "today's change against the previous close · " + (chgB != null ? "the board row's reading (the quote row carried none)" : "Massive live quote") + (chg == null ? " · neither the quote row nor the board carries a change figure right now" : ""), chg == null ? null : chg < 0 ? true : "pos", "no reading"),
+    stRow("last", px != null ? fmtPxIdent(px) : null, "last price · the board's quote (" + scSrcName() + "), once a minute" + (px == null ? " · the live quote carries no price right now" : ""), null, "no reading"),
+    stRow("today", chg != null ? fmtC(chg) : null, "today's change against the previous close · " + (chgB != null ? "the board row's reading (the quote row carried none)" : "the board's quote (" + scSrcName() + ")") + (chg == null ? " · neither the quote row nor the board carries a change figure right now" : ""), chg == null ? null : chg < 0 ? true : "pos", "no reading"),
   ];
-  if (pc != null && pc > 0) price.push(stRow("prev close", fmtPxIdent(pc), "the previous session's settled close · Massive"));
+  if (pc != null && pc > 0) price.push(stRow("prev close", fmtPxIdent(pc), "the previous session's settled close · " + scSrcName()));
   const rg = stRange52(p.range_52wk);
   if (rg) {
     const lo = rg[0], hi = rg[1], dh = px != null ? (px / hi - 1) * 100 : null, dl = px != null ? (px / lo - 1) * 100 : null;
@@ -20969,7 +20965,7 @@ function statsBalHTML(data) {   // BALANCE — the latest fiscal year's balance 
 function statsActivityHTML(data, row) {   // ACTIVITY &amp; DATES — today's volume as the board's battery, the report dates, the year's dividends and buybacks
   const p = data._profile || {}, r = row || {}, rows = [];
   if (typeof volCellHTML === "function") rows.push(stRow("volume today", volCellHTML(r.rv != null ? r.rv : null, r.rvS != null ? r.rvS : null, r.rvAsOf || null),
-    "today's volume against this name's usual, the board's own reading: the battery = today so far against a usual whole session · the number = the pace against usual by this time of day (board_volume, from the Massive minute bars)"));
+    "today's volume against this name's usual, the board's own reading: the battery = today so far against a usual whole session · the number = the pace against usual by this time of day (board_volume, its last 20 sessions)"));
   rows.push(stRow("avg volume", fmtBig(num(p.avg_volume)), "average daily volume · company_profile.avg_volume (FMP)"));
   /* the dates: the next report and the last one, from the company's own earnings events (already in the payload).
      H8 — never for a fund: earnings_events holds old FMP rows for SPY (2017), QQQ and XLK (2008) that are not reports. */
@@ -22176,7 +22172,7 @@ function revHistBody(t, c, nowMs) {
   }).join("") + "</div>";
   if (open) h += revHistNotesHTML(firms.find((f) => f.key === open), yr);
   h += '<div class="sc-rvs-note">Each firm\'s split-adjusted price target from FMP price-target notes (analyst_target_news; this chart reads the last two years, from ' + esc(revIsoDay(first)) +
-    ") · the line is the daily close from the chart API (Massive) · a step is drawn on the day of the note · tap a firm for its notes</div>";
+    ") · the line is the daily close from the chart service · a step is drawn on the day of the note · tap a firm for its notes</div>";
   return h + "</div>";
 }
 function revHistHTML(data) {
@@ -22258,7 +22254,7 @@ function revEstHTML(t, c, today) {
 function revR3Reads(t) {
   const e = encodeURIComponent(t);
   const since = revIsoDay(Date.now() - 735 * REV_DAY);
-  const api = (typeof window !== "undefined" && window.SC_CHART_API) || "https://scintilla-massive-chart-api.fly.dev";
+  const api = (typeof window !== "undefined" && window.SC_CHART_API) || "";
   return Promise.all([
     pg("analyst_target_news?ticker=eq." + e + "&kind=eq.TARGET&published_utc=gte." + since + "&select=" + REV_HIST_SEL + "&order=published_utc.desc&limit=1000").catch(() => []),
     pg("analyst_estimates_daily?ticker=eq." + e + "&period=eq.annual&select=" + REV_EST_SEL + "&order=as_of_date.desc&limit=600").catch(() => []),
@@ -22321,7 +22317,7 @@ function compsTabMount() {
   load.then((m) => {
     const live = document.getElementById("scCompsTab");
     if (!live || live.dataset.t !== t) return;
-    const api = (typeof window !== "undefined" && window.SC_CHART_API) || "https://scintilla-massive-chart-api.fly.dev";
+    const api = (typeof window !== "undefined" && window.SC_CHART_API) || "";
     const hdr = { apikey: ANON, Authorization: "Bearer " + ANON, "Content-Type": "application/json", Prefer: "return=minimal" };
     return m.mountCompsTab(live, {
       ticker: t, pg, today: todayISO(),
@@ -28500,7 +28496,12 @@ async function favLoad() {
    early `undefined` read would silently take the LEGACY branch on the first paint — the candidate
    would look like it worked while still reading the old table. Assigned here, before any boot call;
    the original assignments below set the identical values and are harmless. */
-window.SC_CHART_API = "https://scintilla-massive-chart-api.fly.dev";
+/* 30 Dec 2026 — THE CHART SERVICE LIVES IN OUR OWN DATABASE (function chart-api). Alan, 29 Dec: "Fly can go completely" and
+   "we're replacing massive in general with the FMP". Same routes and same shapes as the Fly service it replaces: prices once
+   a minute, the Geiger once a minute, 5-minute to weekly bars. Every answer names the source it came from (`provider`); the
+   labels on this page print that name (scSrcName), so a later change of source changes no page.
+   Undo: put https://scintilla-massive-chart-api.fly.dev back here (while the Fly machines still exist). */
+window.SC_CHART_API = "https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api";
 var SC_CHART_API = window.SC_CHART_API;
 window.SC_CLEAN_READS = scComputeCleanReads();
 
@@ -28847,15 +28848,14 @@ function updateLive(){
   var chip = document.querySelector(".sc-clive");
   if(chip){ scSetClass(chip, "sc-clive" + (live ? "" : " is-off")); scSetText(chip, "● " + txt); }
   document.querySelectorAll(".sc-chartlive").forEach(function(c){ scSetClass(c, "sc-chartlive " + cls); scSetText(c, "● " + txt); });
-  /* Provider stamp — named from real feed state, never hard-coded. MASSIVE is the equity provider
-     for both the live socket and the derived chart history; FMP supplies no equity price or OHLCV.
+  /* Provider stamp — named from real feed state and from the source the chart service names, never hard-coded.
      The qualifier reports what the feed is actually doing, so the stamp degrades honestly (stale,
      closed, offline) instead of asserting "live" while the data has stopped moving. */
   try{
     var stamp = el("scFeedStamp");
     if(stamp) {
       const freshness = window.SC_EQUITY_FRESHNESS || {};
-      stamp.textContent = "equities · MASSIVE " +
+      stamp.textContent = "equities · " + scSrcName() + " " +
         (eqClosed ? "· market closed" : (eqFault ? "· stale" : (live ? "· live" : "· connecting"))) +
         (freshness.stale_count ? " · " + freshness.stale_count + " stale trades" : "");
     }
@@ -28891,19 +28891,22 @@ function scAlert(msg){
   try{ document.title = "🔴 FEED DOWN · SCINTILLA"; }catch(e){}
   try{ console.warn("SCINTILLA ALERT:", msg); }catch(e){}
 }
+/* the price source as the chart service names it (/universe and /quotes carry `provider`); "FMP" until the first answer */
+function scSrcName() { return (typeof window !== "undefined" && window.SC_PRICE_SRC) || "FMP"; }
+function scNoteSource(j) { if (j && typeof j.provider === "string" && /^[A-Za-z0-9 ._-]{2,24}$/.test(j.provider)) window.SC_PRICE_SRC = j.provider; }
 function scQuoteObservation (q, now = Date.now()) {
   const ms = q && q.price_observation_utc ? Date.parse(q.price_observation_utc) : NaN;
   const ageSec = isFinite(ms) ? (now - ms) / 1000 : null;
   const usable = !!(q && q.state === "OK" && q.price != null && Number(q.price) > 0);
   const known = usable && ageSec !== null && ageSec >= -60;
-  const fresh = known && ageSec <= 90 && q.price_freshness === "FRESH";
+  const fresh = known && ageSec <= 180 && q.price_freshness === "FRESH";   /* prices arrive once a minute (30 Dec 2026) */
   return { state: fresh ? "FRESH" : (known ? "STALE" : "UNKNOWN"),
     observed_utc: known ? q.price_observation_utc : null,
     age_sec: known ? Math.max(0, ageSec) : null };
 }
 function scQuoteObservationLabel (q) {
   const o = scQuoteObservation(q);
-  return "MASSIVE · " + o.state + " · last trade " + (o.observed_utc || "UNKNOWN");
+  return scSrcName() + " · " + o.state + " · last trade " + (o.observed_utc || "UNKNOWN");
 }
 function scEquityFreshness (snapshot, tick, now = Date.now()) {
   const values = Object.values(snapshot && snapshot.quotes || {});
@@ -28955,7 +28958,7 @@ setInterval(pollFMP, 12000);
 
 /* ── PROVIDER PRICE REFRESH (P0-2, 2026-08-18) ───────────────────────────────────────────────
    Replaces the 12-second Supabase live_quotes poll as the equity price source. One BATCHED
-   request to the Fly /quotes route for the symbols actually on screen — never per-symbol fanout,
+   request to the chart service's /quotes route for the symbols actually on screen — never per-symbol fanout,
    which is how the legacy per-symbol close lookup reached 1,538,655 calls in the first place.
    Non-overlapping by construction: a tick that finds the previous one still in flight returns
    immediately rather than queueing, so a slow response can never stack requests.
@@ -28969,13 +28972,12 @@ let SC_TICK_INFLIGHT = false, SC_TICK_FAILS = 0, SC_TICK_TIMER = null, SC_TICK_W
    window so the offline sandbox tests, which extract scProviderTick on its own, still run. */
 window.SC_TICK_FIRST = true; window.SC_TICK_PARTIAL = false;
 window.SC_TICK = { runs: 0, applied: 0, symbols: 0, failures: 0, last_ms: 0, last_utc: null, authority_waits: 0 };
-const SC_TICK_FAST_MS = 2000, SC_TICK_HIDDEN_MS = 10000;
+const SC_TICK_FAST_MS = 20000, SC_TICK_HIDDEN_MS = 60000;   /* 30 Dec 2026: the prices change once a minute, so three looks a minute */
 /* Re-check interval while provider authority is still resolving. A waiting tick has done no work
    and cost nothing, so it comes back quickly instead of leaving the board unpriced for 2-10 s. */
 const SC_TICK_WAIT_MS = 250;
-/* How stale the provider tick may be before the equity feed is called down. The tick runs every
-   2 s visible and 10 s hidden, and backs off to 8x on consecutive failures, so the worst healthy
-   interval is 80 s. 180 s leaves headroom for that backoff without hiding a genuinely dead feed. */
+/* How stale the provider tick may be before the equity feed is called down: 180 s. The tick runs every 20 s
+   visible and 60 s hidden, so two failed looks in a row still leave headroom. */
 
 
 /* ── M19 §B — ONE REQUEST PER URL IN FLIGHT ──────────────────────────────────────
@@ -29035,8 +29037,9 @@ async function scProviderTick () {
   /* COVER THE WHOLE DECLARED UNIVERSE, not the painted cohort.
      MEASURED: with only the visible rows seeded, switching to INTL left 8 of 8 and METALS 16 of 16
      declared equities outside the last accepted tick, so a cohort switch exposed rows the provider
-     had never priced. The route caps a request at 500 symbols and the universe is 365, so this is
-     still ONE bounded batch - the same cost, without the hole. */
+     had never priced. The route takes 700 symbols a request and the universe is 590, so this is
+     still ONE bounded batch - the same cost, without the hole. (The Fly route took 500, so the last 90
+     names of the alphabet were priced by the 45-second board read only; one request covers them now.) */
   /* M19 §B — SORTED, so the board's own read of the same symbols produces the SAME URL and
      shares the in-flight request instead of opening a second one. /quotes is keyed by symbol
      in its response, so order carries no meaning. */
@@ -29059,11 +29062,12 @@ async function scProviderTick () {
   SC_TICK_INFLIGHT = true;
   const t0 = Date.now();
   try {
-    const j = await scJSONOnce(SC_CHART_API + "/quotes?symbols=" + encodeURIComponent(want.slice(0, 500).join(",")));
+    const j = await scJSONOnce(SC_CHART_API + "/quotes?symbols=" + encodeURIComponent(want.slice(0, 700).join(",")));
     /* THE ACCEPTED PAYLOAD IS RETAINED so a verifier can compare a rendered row against the EXACT
        quote that produced it, rather than against a fresh fetch taken moments later. Without this
        every check races the tape: a price that advances between paint and verification looks like
        a mismatch, and a real defect hides inside that noise. */
+    if (typeof scNoteSource === "function") scNoteSource(j);
     window.SC_TICK_LAST = { utc: new Date().toISOString(), quotes: (j && j.quotes) || {} };
     let applied = 0;
     for (const [t, q] of Object.entries((j && j.quotes) || {})) {
@@ -29310,8 +29314,7 @@ try {
    busted) and compare its build stamp to the running one — if the server is newer,
    the app is stale → reload ONCE (session-guarded, can't loop) straight to fresh.
    SC_BUILD is bumped on every deploy. Silent no-op offline. */
-window.SC_CHART_API = "https://scintilla-massive-chart-api.fly.dev";   /* clean Massive history lane */
-var SC_CHART_API = window.SC_CHART_API;
+/* the address is set once, above the boot calls (CANDIDATE HOIST) */
 
 /* CLEAN-READ SWITCH -----------------------------------------------------------------------------
    The remaining panels that still read the legacy price table are the two Layer-0 panels, the
@@ -29526,24 +29529,24 @@ const SC_PQ = { at: 0, map: {} };
 async function scProviderQuotes (tickers) {
   const want = [...new Set((tickers || []).filter(Boolean))].sort();   /* M19 §B — same canonical order as the tick */
   if (!want.length) return {};
-  /* 5 s is the quote object's own cache-control; the board refreshes on 45 s. */
-  if (Date.now() - SC_PQ.at < 5000 && want.every((t) => t in SC_PQ.map)) return SC_PQ.map;
-  /* M19 §B — THE 2-SECOND TICK HAS USUALLY JUST FETCHED THESE EXACT QUOTES. It retains the
+  /* 20 s = one tick: the prices behind /quotes change once a minute; the board refreshes on 45 s. */
+  if (Date.now() - SC_PQ.at < 20000 && want.every((t) => t in SC_PQ.map)) return SC_PQ.map;
+  /* M19 §B — THE PRICE TICK HAS USUALLY JUST FETCHED THESE EXACT QUOTES. It retains the
      accepted payload in window.SC_TICK_LAST for verification; if that payload is inside the same
-     5 s window and covers every symbol asked for, it IS this request's answer, and asking the
+     20 s window and covers every symbol asked for, it IS this request's answer, and asking the
      provider again only adds a second full-universe call that slows the first one down. Any
      symbol it does not cover falls through to a real request - absence is never filled in. */
   try {
     const tl = window.SC_TICK_LAST;
     const tlAge = tl && tl.utc ? Date.now() - Date.parse(tl.utc) : Infinity;
-    if (tl && tl.quotes && tlAge >= 0 && tlAge < 5000 && want.every((t) => t in tl.quotes)) {
+    if (tl && tl.quotes && tlAge >= 0 && tlAge < 20000 && want.every((t) => t in tl.quotes)) {
       SC_PQ.at = Date.now() - tlAge; SC_PQ.map = tl.quotes;
       return tl.quotes;
     }
   } catch (_) {}
   const out = {};
-  for (let i = 0; i < want.length; i += 400) {          // route caps a request at 500 symbols
-    const batch = want.slice(i, i + 400);
+  for (let i = 0; i < want.length; i += 700) {          // the route takes 700 symbols a request
+    const batch = want.slice(i, i + 700);
     try {
       const j = await scJSONOnce(SC_CHART_API + "/quotes?symbols=" + encodeURIComponent(batch.join(",")));
       for (const [k, q] of Object.entries((j && j.quotes) || {})) out[k] = q;
@@ -29595,7 +29598,8 @@ async function scDeclaredEquities () {
       const j = await scJSONOnce(SC_CHART_API + "/universe");   /* M19 §B — deduped; a non-OK status throws into the catch below, where a non-OK response already led */
       const syms = j && Array.isArray(j.symbols) ? j.symbols : [];
       const digest = await scUniverseDigest(syms);
-      if (j.provider === "MASSIVE" && j.count === SC_EXPECTED_EQUITY_COUNT &&
+      if (typeof scNoteSource === "function") scNoteSource(j);
+      if (typeof j.provider === "string" && j.provider && j.count === SC_EXPECTED_EQUITY_COUNT &&
           j.universe_sha256 === SC_EQUITY_UNIVERSE_DIGEST &&
           syms.length === SC_EXPECTED_EQUITY_COUNT && digest === SC_EQUITY_UNIVERSE_DIGEST) {
         SC_EQ = new Set(syms);
@@ -33301,193 +33305,6 @@ body.gwx-motion .gwx-pct{opacity:1}
   .cv-side .rtabs{flex-wrap:wrap !important;overflow:visible !important}
 }
 </style>
-<script>
-/* WAKE ON REFRESH (24 Dec 2026, coordinator). Alan, 23 Dec ~23:25 ET in the market chat: "If it's just on command and it
-   can be like that, 40 cents each time, dude, it's totally cool." and "paying for the minutes that is awake seems fine."
-   THE BEDTIME: the four data computers (candle shop, counter, Geiger robot, ticker) sleep outside Mon-Fri 03:50-21:15
-   New York time, so all weekend too (database: fly_awake_now, and the ten-minute fly_sleep_tick that starts/stops them).
-   THE RULE: in the bedtime, a person opening or refreshing this page, or touching it, asks the database to wake them
-   (POST rpc/fly_wake_request). One ask keeps them up 45 minutes; asking again while the page is in use stretches that;
-   the database stops at 5 hours a night (~8 cents an hour, so at most ~40 cents a night [ESTIMATE]). The Hub's own
-   loaders then fill in by themselves: measured 23 Dec 22:51, Favorites, Geiger and RSI ~1 minute after a wake, prices ~2.
-   NEVER WAKES: this page inside another page (a Station pane), a test browser (navigator.webdriver), a page that loads
-   hidden, and the 3-5 am night reload (RM1; hubKeepPlace marks it). Those only look (GET /universe on the chart
-   service, 4 KB) and, if the computers sleep, say so on a line at the bottom; a tap anywhere wakes them.
-   OFF: delete this script; the database half comes off with staging/hub-wake-on-refresh-20261224/ROLLBACK.txt. */
-function scWakeClock(d) {
-  const p = {};
-  new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
-    .formatToParts(d).forEach((x) => { p[x.type] = x.value; });
-  return { day: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(p.weekday), min: (Number(p.hour) % 24) * 60 + Number(p.minute) };
-}
-function scWakeBedtime(d) {
-  /* the database's rule (fly_awake_now): awake Mon-Fri from 03:50 (minute 230) to 21:15 (minute 1275), New York time */
-  const c = scWakeClock(d);
-  return !(c.day >= 1 && c.day <= 5 && c.min >= 230 && c.min < 1275);
-}
-function scWakeBackAt(d) {
-  /* when the schedule wakes them by itself: "03:50" for the next morning, "Mon 03:50" across a weekend */
-  const c = scWakeClock(d);
-  if (c.day >= 1 && c.day <= 5 && c.min < 230) return "03:50";
-  let j = (c.day + 1) % 7;
-  while (j === 0 || j === 6) j = (j + 1) % 7;
-  return j === (c.day + 1) % 7 ? "03:50" : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][j] + " 03:50";
-}
-function scWakeLoadPlan(o) {
-  /* what a page load does: "none" (daytime, or inside another page), "look" (only say if they sleep), "wake" */
-  if (o.framed || !o.bedtime) return "none";
-  if (o.webdriver || o.hidden || o.autoReload) return "look";
-  return "wake";
-}
-(function () {
-  try {
-    let framed = true;
-    try { framed = window.self !== window.top; } catch (_) {}
-    if (framed) return;
-    let autoReload = false;
-    try {
-      const t = Number(sessionStorage.getItem("sc.wake.auto")) || 0;
-      sessionStorage.removeItem("sc.wake.auto");
-      autoReload = t > 0 && Date.now() - t < 180000;
-    } catch (_) {}
-    /* RM1's night reload calls hubKeepPlace() right before location.reload(): mark it, so that reload only looks */
-    try {
-      if (typeof hubKeepPlace === "function" && !hubKeepPlace.scWakeMarked) {
-        const keep = hubKeepPlace;
-        const marked = function () {
-          try { sessionStorage.setItem("sc.wake.auto", String(Date.now())); } catch (_) {}
-          return keep.apply(this, arguments);
-        };
-        marked.scWakeMarked = true;
-        hubKeepPlace = marked;
-      }
-    } catch (_) {}
-    const webdriver = !!navigator.webdriver;
-    const RPC = "https://wadinxqplrggagkvrdag.supabase.co/rest/v1/rpc/fly_wake_request";
-    const KEY = window.SC_ANON_KEY || (typeof ANON !== "undefined" ? ANON : "");
-    const api = () => window.SC_CHART_API || "https://scintilla-massive-chart-api.fly.dev";
-    const WAKING = "Waking the data. Favorites, Geiger and RSI in about a minute, prices in about two.";
-    let box = null, lastAsk = 0, lastState = "", hideTimer = 0, looking = false, lastLook = 0, watchRun = 0;
-    function kind() { return box && !box.hidden ? box.dataset.kind : ""; }
-    function show(k, text, button) {
-      try {
-        if (!box) {
-          const st = document.createElement("style");
-          st.textContent = "#scWake{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);" +
-            "z-index:2147483000;max-width:min(92vw,760px);box-sizing:border-box;display:flex;align-items:center;gap:12px;" +
-            "padding:9px 14px;border-radius:12px;background:rgba(14,17,22,.95);color:#e8ecf1;border:1px solid rgba(255,255,255,.16);" +
-            "box-shadow:0 6px 22px rgba(0,0,0,.4);font:600 13px/1.4 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif}" +
-            "#scWake[hidden]{display:none}#scWake button{font:inherit;flex:0 0 auto;padding:5px 12px;border-radius:8px;cursor:pointer;" +
-            "color:#e8ecf1;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.3)}";
-          document.head.appendChild(st);
-          box = document.createElement("div");
-          box.id = "scWake";
-          box.setAttribute("role", "status");
-          box.setAttribute("aria-live", "polite");
-          document.body.appendChild(box);
-        }
-        clearTimeout(hideTimer);
-        box.dataset.kind = k;
-        box.textContent = "";
-        const s = document.createElement("span");
-        s.textContent = text;
-        box.appendChild(s);
-        if (button) {
-          const b = document.createElement("button");
-          b.type = "button";
-          b.textContent = button;
-          b.addEventListener("click", () => ask(true));
-          box.appendChild(b);
-        }
-        box.hidden = false;
-      } catch (_) {}
-    }
-    function hide(afterMs) {
-      clearTimeout(hideTimer);
-      hideTimer = setTimeout(() => { try { if (box) { box.hidden = true; box.dataset.kind = ""; } } catch (_) {} }, afterMs || 0);
-    }
-    function look(timeoutMs) {
-      /* one GET of the chart service's small list: true if a computer answers in time. A sleeping one never does. */
-      const ctl = typeof AbortController === "function" ? new AbortController() : null;
-      const t = setTimeout(() => { try { if (ctl) ctl.abort(); } catch (_) {} }, timeoutMs);
-      return fetch(api() + "/universe", { cache: "no-store", signal: ctl ? ctl.signal : undefined })
-        .then((r) => { clearTimeout(t); return r.ok; }, () => { clearTimeout(t); return false; });
-    }
-    function watchWake() {
-      /* after a wake: look every 10 s for up to 4 minutes, then say what happened */
-      const run = ++watchRun, until = Date.now() + 240000;
-      const step = () => {
-        if (run !== watchRun) return;
-        look(8000).then((up) => {
-          if (run !== watchRun) return;
-          if (up) { show("awake", "Data awake. Favorites, Geiger and RSI are filling in."); hide(30000); return; }
-          if (Date.now() > until) { show("late", "The data hasn't woken yet.", "Try again"); return; }
-          setTimeout(step, 10000);
-        });
-      };
-      setTimeout(step, 4000);
-    }
-    function ask(forced) {
-      if (webdriver) return;
-      const now = Date.now();
-      const fine = lastState === "waking" || lastState === "extended" || lastState === "awake";
-      if (now - lastAsk < (fine && !forced ? 300000 : 15000)) return;
-      lastAsk = now;
-      fetch(RPC, { method: "POST", cache: "no-store", headers: { apikey: KEY, Authorization: "Bearer " + KEY, "Content-Type": "application/json" }, body: "{}" })
-        .then((r) => (r.ok ? r.json() : Promise.reject(new Error("http " + r.status))))
-        .then((j) => {
-          lastState = (j && j.state) || "";
-          if (lastState === "waking") { show("waking", WAKING); watchWake(); return; }
-          if (lastState === "capped") {
-            show("capped", "Tonight's 5-hour limit for night data is used up. Back by itself at " + scWakeBackAt(new Date()) + ".");
-            return;
-          }
-          /* already up, or just asked a moment ago (a refresh): a quick look says whether they are still starting */
-          const was = kind();
-          look(3000).then((up) => {
-            if (!up) { show("waking", WAKING); watchWake(); }
-            else if (was === "asleep" || was === "late" || was === "error" || was === "waking") {
-              show("awake", "Data awake. Favorites, Geiger and RSI are filling in."); hide(30000);
-            }
-          });
-        })
-        .catch(() => { lastState = "error"; show("error", "Couldn't reach the switch that wakes the data.", "Try again"); });
-    }
-    function lookAndSay() {
-      if (looking) return;
-      looking = true;
-      lastLook = Date.now();
-      look(8000).then((up) => {
-        looking = false;
-        if (up) { if (kind() === "asleep") hide(0); return; }
-        if (scWakeBedtime(new Date()) && (!kind() || kind() === "asleep")) {
-          show("asleep", "Data asleep until " + scWakeBackAt(new Date()) + ". Tap anywhere to wake it (about a minute).",
-            webdriver ? "" : "Wake now");
-        }
-      });
-    }
-    const plan = scWakeLoadPlan({ framed: false, bedtime: scWakeBedtime(new Date()), webdriver, autoReload,
-      hidden: document.visibilityState === "hidden" });
-    if (plan === "wake") ask(false);
-    else if (plan === "look") lookAndSay();
-    ["pointerdown", "keydown", "touchstart", "wheel"].forEach((ev) => {
-      try {
-        window.addEventListener(ev, () => { try { if (scWakeBedtime(new Date())) ask(false); } catch (_) {} }, { passive: true, capture: true });
-      } catch (_) {}
-    });
-    setInterval(() => {
-      try {
-        if (!scWakeBedtime(new Date())) {
-          if (kind() === "asleep" || kind() === "capped" || kind() === "late") hide(0);
-          return;
-        }
-        /* a page left open into the bedtime says so: one small look every 5 minutes while nothing else is on the line */
-        if ((!kind() || kind() === "asleep") && Date.now() - lastLook > 300000 && Date.now() - lastAsk > 300000) lookAndSay();
-      } catch (_) {}
-    }, 60000);
-  } catch (_) {}
-})();
-</script>
 <div id="trialBanner" style="position:fixed;left:50%;transform:translateX(-50%);bottom:10px;z-index:100000;background:#1E1E23;border:1px solid #8A8A92;color:#D2D2D2;font:600 12px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.08em;padding:6px 14px;border-radius:4px;pointer-events:none">TRIAL · company view round 3 · click any name · the live Hub is unchanged</div>
 </body>
 </html>

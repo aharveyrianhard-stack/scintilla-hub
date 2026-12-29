@@ -40,7 +40,7 @@ test("2 · the Hub's lists as podiums: ★ FAVORITES, ♥ LIKED, ◎ RADAR in on
   assert.match(PAGE, /\{ id: "LIST_FAVORITES", glyph: "★", name: "FAVORITES", key: "sc_lists", read: \(raw\) => \{ const o = JSON\.parse\(raw \|\| "null"\); return o && Array\.isArray\(o\.favorites\) \? o\.favorites : null; \} \}/);
   assert.match(PAGE, /\{ id: "LIST_LIKED", glyph: "♥", name: "LIKED", key: "sc_fav", read: \(raw\) => \{ const a = JSON\.parse\(raw \|\| "null"\); return Array\.isArray\(a\) \? a : null; \} \}/);
   assert.match(PAGE, /\{ id: "LIST_RADAR", glyph: "◎", name: "RADAR", key: "sc_lists", read: \(raw\) => \{ const o = JSON\.parse\(raw \|\| "null"\); return o && Array\.isArray\(o\.radar\) \? o\.radar : null; \} \}/);
-  assert.doesNotMatch(PAGE, /supabase\.co|apikey|Bearer /, "the tree page copies no key and calls no server for the lists");
+  assert.doesNotMatch(PAGE.replace(/https:\/\/wadinxqplrggagkvrdag\.supabase\.co\/functions\/v1\/chart-api/g, ""), /supabase\.co|apikey|Bearer /, "the tree page copies no key and calls no server for the lists");
   assert.match(PAGE, /O\.innerHTML = myListsHTML\(\) \+ /, "the MY LISTS block at the top of the outline, apart from the tree");
   assert.match(PAGE, /<div id="listbar" style="display:none"><\/div>/); assert.match(PAGE, /function paintLists\(\)/, "the MY LISTS area at the top of the canvas");
   assert.match(PAGE, /const listEmptyNote = \(n\) => \(n\.name === "FAVORITES" \? "no favorites in this browser yet" : n\.name === "RADAR" \? "no radar names in this browser yet" : "no liked names in this browser yet"\)/);

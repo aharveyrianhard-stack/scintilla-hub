@@ -12662,7 +12662,7 @@ const SENTI = (function () {
 
 const SENTI_CACHE = { bars: new Map(), brd: null, x: null, q: null, news: null, yt: null, calc: null, pub: null, ytc: null, macro: null, lex: null, head: null };   // ten-minute caches so re-entering the room does not re-pull the 13 MB feed
 const SENTI_TTL = 600000;
-function sentiApi() { return (typeof window !== "undefined" && window.SC_CHART_API) || "https://scintilla-massive-chart-api.fly.dev"; }
+function sentiApi() { return (typeof window !== "undefined" && window.SC_CHART_API) || "https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api"; }
 async function sentiBars(sym) {
   const c = SENTI_CACHE.bars.get(sym); if (c && Date.now() - c.at < SENTI_TTL) return c.series;
   const curl = sentiApi() + "/candles?symbol=" + encodeURIComponent(sym) + "&tf=1d&limit=300";
@@ -20433,7 +20433,7 @@ function revEstHTML(t, c, today) {
 function revR3Reads(t) {
   const e = encodeURIComponent(t);
   const since = revIsoDay(Date.now() - 735 * REV_DAY);
-  const api = (typeof window !== "undefined" && window.SC_CHART_API) || "https://scintilla-massive-chart-api.fly.dev";
+  const api = (typeof window !== "undefined" && window.SC_CHART_API) || "https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api";
   return Promise.all([
     pg("analyst_target_news?ticker=eq." + e + "&kind=eq.TARGET&published_utc=gte." + since + "&select=" + REV_HIST_SEL + "&order=published_utc.desc&limit=1000").catch(() => []),
     pg("analyst_estimates_daily?ticker=eq." + e + "&period=eq.annual&select=" + REV_EST_SEL + "&order=as_of_date.desc&limit=600").catch(() => []),
@@ -20496,7 +20496,7 @@ function compsTabMount() {
   load.then((m) => {
     const live = document.getElementById("scCompsTab");
     if (!live || live.dataset.t !== t) return;
-    const api = (typeof window !== "undefined" && window.SC_CHART_API) || "https://scintilla-massive-chart-api.fly.dev";
+    const api = (typeof window !== "undefined" && window.SC_CHART_API) || "https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api";
     const hdr = { apikey: ANON, Authorization: "Bearer " + ANON, "Content-Type": "application/json", Prefer: "return=minimal" };
     return m.mountCompsTab(live, {
       ticker: t, pg, today: todayISO(),
@@ -26457,7 +26457,7 @@ async function favLoad() {
    early `undefined` read would silently take the LEGACY branch on the first paint — the candidate
    would look like it worked while still reading the old table. Assigned here, before any boot call;
    the original assignments below set the identical values and are harmless. */
-window.SC_CHART_API = "https://scintilla-massive-chart-api.fly.dev";
+window.SC_CHART_API = "https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api";
 var SC_CHART_API = window.SC_CHART_API;
 window.SC_CLEAN_READS = scComputeCleanReads();
 
@@ -27258,7 +27258,7 @@ try {
    busted) and compare its build stamp to the running one — if the server is newer,
    the app is stale → reload ONCE (session-guarded, can't loop) straight to fresh.
    SC_BUILD is bumped on every deploy. Silent no-op offline. */
-window.SC_CHART_API = "https://scintilla-massive-chart-api.fly.dev";   /* clean Massive history lane */
+window.SC_CHART_API = "https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api";   /* clean Massive history lane */
 var SC_CHART_API = window.SC_CHART_API;
 
 /* CLEAN-READ SWITCH -----------------------------------------------------------------------------

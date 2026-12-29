@@ -49,7 +49,7 @@ test('the Label names the Geiger and its freshness, and reduced motion is stated
 test('the mood board: six live tiles, no control panel, real feeds only', () => {
   const html = read('visual-engine/index.html')
   assert.match(html, /src="\.\/geiger-engine\.js"/, 'the Mover and the Bar come from the engine')
-  assert.match(html, /scintilla-massive-chart-api\.fly\.dev/)
+  assert.match(html, /wadinxqplrggagkvrdag\.supabase\.co\/functions\/v1\/chart-api/)
   for (const p of ['/geiger', "'/geiger?symbols='", '/candles?symbol=', "'/macro'"]) assert.ok(html.includes(p), p)
   assert.equal((html.match(/<select/g) || []).length, 0, 'no pickers')
   assert.equal((html.match(/type="range"/g) || []).length, 0, 'no sliders')

@@ -71,7 +71,7 @@ function statsApi() {
   const ageSrc = line(/^const MCAP_MAX_AGE_MS = [^\n]*\n/m) + fn("scCapAge") + fn("scCapTitle");
   const s0 = page.indexOf("const fmtBig = "), s1 = page.indexOf("function statsFundHTML");
   assert.ok(s0 > 0 && s1 > s0);
-  const src = CCY + ageSrc + fn("fwdTrailPE") + page.slice(s0, s1) + "return { statsPriceHTML, fwdTrailPE, scCapAge, scCapTitle };";
+  const src = line(/^function scSrcName[^\n]*/m) + CCY + ageSrc + fn("fwdTrailPE") + page.slice(s0, s1) + "return { statsPriceHTML, fwdTrailPE, scCapAge, scCapTitle };";
   return new Function("num", "esc", "todayISO", "fmtPxIdent", src)(num, esc, todayISO, (v) => "$" + (+v).toFixed(2));
 }
 const est = (q) => q.map(([d, e], i) => ({ period: "quarter", fiscal_date: d, est_eps_avg: e, est_eps_low: e * 0.9 }));
@@ -149,5 +149,5 @@ test("wiring: reads, row field, cells and tick path", () => {
 test("every inline script still parses", () => {
   const re = /<script(?![^>]*\bsrc=)([^>]*)>([\s\S]*?)<\/script>/g; let m, n = 0;
   while ((m = re.exec(page))) { n++; assert.doesNotThrow(() => new vm.Script(m[2], { filename: "inline" + n }), "inline script " + n); }
-  assert.equal(n, 10);   // 24 Sep 2026: the eighth is the company tab's Geiger-in-motion module (M47) · 2 Oct 2026 (P1): the ninth is the prediction markets reel, its own script after the main one · 24 Dec 2026: the tenth is the wake-on-refresh script, its own script at the end
+  assert.equal(n, 9);   // 24 Sep 2026: the eighth is the company tab's Geiger-in-motion module (M47) · 2 Oct 2026 (P1): the ninth is the prediction markets reel, its own script after the main one · 24 Dec 2026: the tenth is the wake-on-refresh script, its own script at the end · 30 Dec 2026: gone again with the Fly computers it woke
 });

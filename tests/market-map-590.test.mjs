@@ -37,7 +37,7 @@ test("every served name in the recorded universe is on both maps, lit, and never
 test("live: every name the chart API serves right now is on both maps (skips when the chart API cannot be reached)", async (t) => {
   let live;
   try {
-    const r = await fetch("https://scintilla-massive-chart-api.fly.dev/universe", { headers: { Origin: "https://scintillahub.ai" }, signal: AbortSignal.timeout(8000) });
+    const r = await fetch("https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api/universe", { headers: { Origin: "https://scintillahub.ai" }, signal: AbortSignal.timeout(8000) });
     live = await r.json();
   } catch (e) { t.skip("chart API unreachable: " + e.message); return; }
   assert.ok(Array.isArray(live.symbols) && live.symbols.length > 0, "the chart API returned no universe");

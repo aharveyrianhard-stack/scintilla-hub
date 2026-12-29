@@ -27,7 +27,7 @@ function statsApi(opts) {   // the same slice H7's tests run: everything from fm
   const o = opts || {};
   const s0 = page.indexOf("const fmtBig = "), s1 = page.indexOf("function statsActivityHTML"), s2 = page.indexOf("\n}\n", s1) + 3;
   assert.ok(s0 > 0 && s1 > s0 && s2 > s1);
-  const src = line(/^const MCAP_MAX_AGE_MS = [^\n]*/m) + fn("scCapAge") + fn("scCapTitle") + line(/^const rb = [^\n]*/m) + fn("volCellHTML") +
+  const src = line(/^function scSrcName[^\n]*/m) + line(/^const MCAP_MAX_AGE_MS = [^\n]*/m) + fn("scCapAge") + fn("scCapTitle") + line(/^const rb = [^\n]*/m) + fn("volCellHTML") +
     page.slice(s0, s2) + fn("statsTabHTML") +
     "return { stRow, stBlock, stIsFund, stFactsDate, stBarHTML, stRuleHTML, stFillHTML, statsPriceHTML, statsFundHTML, statsBalHTML, statsActivityHTML, statsTabHTML };";
   return new Function("num", "esc", "todayISO", "fmtPxIdent", "fmtC", "fwdTrailPE", "notComparable", "prevClose", "hbRowFor", "hbPct", "fmtRevCell", "fmtRevLocal", "revTitle", "coBoardRow", "isNonOp", "estNonUsd", "estCcy", src)(
@@ -104,7 +104,7 @@ test("a company whose facts are not loaded yet, and one with no dividend on reco
   const bare = { ...MU, chg: null, price: null, _profile: { ...MU._profile, shares_outstanding: null, float_shares: null, dividend_per_share: null, dividend_yield: null, ex_dividend_date: null, facts_as_of: null, shares_out: 1.12e9 } };
   let html = api.statsTabHTML(bare);
   assert.match(html, /<span>last<\/span><b class="ns">no reading<\/b>/);
-  assert.match(html, /<div title="today&#39;s change against the previous close · Massive live quote · neither the quote row nor the board carries a change figure right now"><span>today<\/span><b class="ns">no reading<\/b>/);
+  assert.match(html, /<div title="today&#39;s change against the previous close · the board&#39;s quote \(FMP\) · neither the quote row nor the board carries a change figure right now"><span>today<\/span><b class="ns">no reading<\/b>/);
   /* the quote row carries no change but the board row does (after the close, MEASURED 2 Oct): the board's reading, said so on hover */
   const viaBoard = statsApi({ row: { ...ROW, c: -2.15 } }).statsTabHTML(bare);
   assert.match(viaBoard, /<div title="today&#39;s change against the previous close · the board row&#39;s reading \(the quote row carried none\)"><span>today<\/span><b class="neg">\(2\.15%\)<\/b>/);
