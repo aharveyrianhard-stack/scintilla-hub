@@ -17,8 +17,8 @@
 //   3. It never invents a number. Fewer than 20 sessions of history means NULL for that window and
 //      a counted reason in the response, never a zero and never a guess.
 //   4. Keys are read from the environment and never printed.
-//   5. Bandwidth is bounded and stated: one /universe call plus one /candles call per name, in
-//      chunks, with a hard cap.
+//   5. Bandwidth is bounded and stated: one /universe call plus one /candles-multi call per 100
+//      names, with a hard cap.
 //
 // MODES.
 //   (no query)                  — today's settled session for every served name.
@@ -27,15 +27,16 @@
 //   ?symbols=MCD,BYND           — only these names (a repair, or a new listing).
 //   ?dry=1                      — compute and report, write nothing.
 import { heartbeatRow, MIN_SESSIONS, sinceLastJoin } from "./heartbeat.mjs";
+import { groupsOf, readDaily } from "../_shared/daily-bars.mjs";
 
 const SB = Deno.env.get("SUPABASE_URL")!;
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const CHART = Deno.env.get("SC_CHART_API") || "https://scintilla-massive-chart-api.fly.dev";
+const CHART = Deno.env.get("SC_CHART_API") || "https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api";
 
 // 250 sessions for the longest window + 14 for ATR + room for the requested backfill depth.
 const BASE_BARS = 300;
 const MAX_SYMBOLS = 1200;          // the served universe is ~364; the cap is a stop, not a target
-const CHUNK = 20;                  // names fetched in parallel
+const NOT_TRADING_DAYS = 10;       // a name whose newest bar is older than this has stopped trading: no row
 const UPSERT_ROWS = 500;           // rows per PostgREST write
 
 const sbHeaders = { apikey: SERVICE, Authorization: "Bearer " + SERVICE, "content-type": "application/json" };
@@ -62,7 +63,6 @@ async function upsert(rows: any[]) {
   return done;
 }
 
-const barsOf = (c: any) => (c.series || c.candles || c.bars || c.rows || []) as any[];
 const dateOf = (b: any) => new Date(b.t ?? b.time ?? b.date).toISOString().slice(0, 10);
 
 Deno.serve(async (req) => {
@@ -84,23 +84,23 @@ Deno.serve(async (req) => {
 
     const rows: any[] = [];
     const skipped: any[] = [];
-    let short = 0, failed = 0, outOfRange = 0;
+    let short = 0, failed = 0, stopped = 0, outOfRange = 0;
     const joined: any[] = [];
 
-    for (let i = 0; i < symbols.length; i += CHUNK) {
-      await Promise.all(symbols.slice(i, i + CHUNK).map(async (sym) => {
-        let bars: any[];
-        try {
-          bars = barsOf(await chartGet("/candles?symbol=" + encodeURIComponent(sym) + "&tf=1d&limit=" + limit));
-        } catch (e) {
-          failed++; skipped.push({ symbol: sym, reason: "CANDLES_FAILED", detail: String(e).slice(0, 80) }); return;
+    for (const group of groupsOf(symbols)) {
+      const got = await readDaily(chartGet, group, limit);
+      for (const sym of group) {
+        let bars: any[] = got[sym].bars;
+        if (got[sym].failed) { failed++; skipped.push({ symbol: sym, reason: "CANDLES_FAILED", detail: got[sym].failed }); continue; }
+        if (!bars.length || Date.now() - Date.parse(dateOf(bars[bars.length - 1])) > NOT_TRADING_DAYS * 864e5) {
+          stopped++; skipped.push({ symbol: sym, reason: "NOT_TRADING", last_bar: bars.length ? dateOf(bars[bars.length - 1]) : null }); continue;
         }
         // Dates before the last join belong to another company that used the ticker: no row at all.
         const cut = sinceLastJoin(bars);
         if (cut.joins_cut) joined.push({ symbol: sym, history_from: cut.from });
         bars = cut.bars;
         if (bars.length < MIN_SESSIONS + 1) {
-          short++; skipped.push({ symbol: sym, reason: "SHORT_HISTORY", bars: bars.length }); return;
+          short++; skipped.push({ symbol: sym, reason: "SHORT_HISTORY", bars: bars.length }); continue;
         }
         // One row for the last settled session, then one for each earlier date asked for, each
         // computed from the bars that existed ON that date — so a backfilled heartbeat is what the
@@ -121,13 +121,13 @@ Deno.serve(async (req) => {
           }
           rows.push(row);
         }
-      }));
+      }
     }
 
     const written = dry ? 0 : await upsert(rows);
     return new Response(JSON.stringify({
       ok: true, dry, symbols: symbols.length, days, rows: rows.length, written,
-      short_history: short, candle_failures: failed, out_of_range_rows: outOfRange,
+      short_history: short, candle_failures: failed, not_trading: stopped, out_of_range_rows: outOfRange,
       history_cut_at_join: joined,
       skipped: skipped.slice(0, 40), ms: Date.now() - t0,
     }), { headers: { "content-type": "application/json" } });

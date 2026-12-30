@@ -1,5 +1,5 @@
 // SCINTILLA chat - provider authority closure (2026-08-20).
-// Equity price, previous close, CHG and Geiger come from the Massive provider service.
+// Equity price, previous close, CHG and Geiger come from our own price service (chart-api; it names its source, FMP today).
 // Daily provider-computed indicators come from provider_indicators_current (FMP raw).
 // Legacy Supabase calculation tables are never an equity serving authority.
 // verify_jwt MUST stay FALSE: the browser calls this directly and auth is the
@@ -12,12 +12,12 @@ const CORS = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-const PROVIDER_BASE = "https://scintilla-massive-chart-api.fly.dev";
+const PROVIDER_BASE = Deno.env.get("SC_CHART_API") || "https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api";   // our own price service since the Fly exit (29 Dec 2026)
 
 const SCHEMA = `SCHEMA (tables -> key columns). You may SELECT from ANY table in this database, including ones not listed here — query information_schema.tables if you need to discover something.
 
 CURRENT AUTHORITY:
-- For EQUITY current price, previous completed daily close, CHG and Geiger, use provider_snapshot. It reads the live Massive provider service and returns named state/absence. Do not query a Supabase table as a substitute.
+- For EQUITY current price, previous completed daily close, CHG and Geiger, use provider_snapshot. It reads our own live price service (it names its source) and returns named state/absence. Do not query a Supabase table as a substitute.
 - provider_indicators_current(ticker,provider,timeframe,indicator,period_length,value,source_date,session_state,fetched_at,universe_hash) — current raw FMP daily indicators. Provider must be FMP. Accepted source-artifact identities (oldest to current) are 7ad595cc4db5e1fd0bb63bb3780ac1450a938e6fa068df944aeec71445556063, ab8f7965258d939f0a97fbfeac9a271547c258df7a2616aff6ccff746bb5d9d3, 0c2abd57a836845ee120eba1e465cdb61db6a2cca5b3da1fcecbdc591936bb20, 223dbb0ff58eda0363c7882d493ad09bef932fbf953f80d6849882242ecc316e, 116c79f2e6f7cbdadceac1a2574595fc396d88cb283fce2932c926e86673eabe. A current-day daily value can be FORMING; say so. Intraday FMP indicator authority is not verified and must be reported unavailable.
 - market_state(id=1,et_time,et_weekday,is_holiday,equity_open) — canonical market clock for session interpretation.
 - ribbon_ladder(rung,bar_hours,timeframe,ma_type,length,...) — ladder DEFINITION only; it is not a current value source.
@@ -112,7 +112,7 @@ Deno.serve(async (req: Request) => {
   const SYSTEM = IDENTITY + "\n\n" + REGIMEN + "\n\n" + SCHEMA;
 
   const TOOLS = [
-    { name: "provider_snapshot", description: "Fetch exact Massive equity current quote, previous completed daily close, CHG and provider Geiger for 1-20 symbols. This is the required equity market-truth tool.",
+    { name: "provider_snapshot", description: "Fetch the exact equity current quote, previous completed daily close, CHG and provider Geiger for 1-20 symbols. This is the required equity market-truth tool.",
       input_schema: { type: "object", properties: { symbols: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 20 } }, required: ["symbols"] } },
     { name: "run_query", description: "Run ONE read-only SQL SELECT against the SCINTILLA Postgres database. Do not use legacy equity authority tables.",
       input_schema: { type: "object", properties: { sql: { type: "string", description: "A single SELECT. Use LIMIT." } }, required: ["sql"] } },
@@ -175,7 +175,7 @@ Deno.serve(async (req: Request) => {
           const geiger = Object.fromEntries(symbols.filter((s: string) => allGeiger[s] !== undefined).map((s: string) => [s, allGeiger[s]]));
           const payload = {
             authority: {
-              equity_quotes: "Massive provider service",
+              equity_quotes: "our own price service (chart-api)",
               previous_close_contract: "previous completed provider daily session only",
               geiger: "provider accepted composite",
               daily_indicators: "FMP raw via provider_indicators_current",

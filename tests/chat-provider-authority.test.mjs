@@ -4,9 +4,10 @@ import test from 'node:test';
 
 const source = readFileSync(new URL('../supabase/functions/chat/index.ts', import.meta.url), 'utf8');
 
-test('equity chat requires the Massive provider snapshot', () => {
+test('equity chat requires the provider snapshot from our own price service', () => {
   assert.match(source, /name: "provider_snapshot"/);
-  assert.match(source, /scintilla-massive-chart-api\.fly\.dev/);
+  assert.match(source, /functions\/v1\/chart-api/);
+  assert.doesNotMatch(source, /fly\.dev/);
   assert.match(source, /previous completed provider daily session only/);
   assert.match(source, /Never substitute live_quotes, composite_staged, ladder_values, board_rsi or derived_series/);
 });
