@@ -7,7 +7,7 @@
 
 import { pathToFileURL } from "node:url";
 
-const API = "https://scintilla-massive-chart-api.fly.dev";
+const API = "https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api";
 
 export const SYMBOLS = [
   { t: "SPY",   name: "S&P 500 fund",        kind: "index", moves: "the fund" },

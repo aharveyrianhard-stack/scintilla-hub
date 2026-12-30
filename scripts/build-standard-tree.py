@@ -16,7 +16,7 @@ Output: data/standard-tree-20260924.json
 import json, os, re, sys, urllib.request, urllib.error, datetime, statistics, argparse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-API = "https://scintilla-massive-chart-api.fly.dev"
+API = "https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api"
 
 # ---------------------------------------------------------------- GICS skeleton
 # FMP's sector names are not GICS names. This is the standard translation, stated once.

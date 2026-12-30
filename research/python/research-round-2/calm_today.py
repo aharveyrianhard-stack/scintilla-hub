@@ -16,7 +16,7 @@ import rr_lib as L
 sys.path.insert(0, os.path.join(L.ROOT, "research/python/research-director"))
 import study_a_regime as A  # noqa: E402  (fit_best, filtered_probs — the published code, imported, not copied)
 
-API = "https://scintilla-massive-chart-api.fly.dev/candles"
+API = "https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api/candles"
 PUBLISHED = json.load(open(os.path.join(L.ROOT, "deliverables/20260928/research-director/data/study-a-regime.json")))
 
 

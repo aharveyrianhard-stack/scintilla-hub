@@ -9,7 +9,7 @@
 import fs from "node:fs"; import path from "node:path"; import os from "node:os"; import { fileURLToPath } from "node:url";
 import { ALL_SYMS } from "./universe.mjs";
 
-const API = "https://scintilla-massive-chart-api.fly.dev", HDR = { Origin: "https://scintillahub.ai" };
+const API = "https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api", HDR = { Origin: "https://scintillahub.ai" };
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2), opt = (k) => args.includes(k) ? args[args.indexOf(k) + 1] : null;
 const ROOT = opt("--cache-root") ?? path.join(os.homedir(), "Library/Application Support/scintilla/stats-cache");

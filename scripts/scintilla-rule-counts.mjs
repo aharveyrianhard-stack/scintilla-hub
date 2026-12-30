@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import { assetClassOf, priceRuleFor, priceVerdict, stdev, dailyReturnsPct } from "./scintillas-detect.mjs";
 
-const API = process.env.SC_CHART_API || "https://scintilla-massive-chart-api.fly.dev";
+const API = process.env.SC_CHART_API || "https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api";
 const SESSIONS = Number(process.argv[2] || 60);
 const MAX = Number(process.argv[3] || 140);
 const LOOKBACK = Number(process.env.SC_LOOKBACK || 60);   // the usual day is measured over this many sessions

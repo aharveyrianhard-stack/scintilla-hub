@@ -28,7 +28,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT_DIR = join(ROOT, "deliverables/20260929/tree-map");
 const OUT = join(OUT_DIR, "tree.json");
-const CHART_API = "https://scintilla-massive-chart-api.fly.dev";
+const CHART_API = "https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api";
 const SB = "https://wadinxqplrggagkvrdag.supabase.co";
 const arg = (k) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : null; };
 
