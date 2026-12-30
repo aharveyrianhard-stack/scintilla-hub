@@ -2492,6 +2492,8 @@ body.tvmodal-open{ overflow:hidden; }
 .sc-board__scroll.is-seed .sc-board__row{ opacity:.6; }
 .no-feed{ font:700 7px var(--mono); color:var(--bear); border:1px solid rgba(255,45,85,.4);
   border-radius:3px; padding:0 4px; margin-left:6px; letter-spacing:.05em; vertical-align:middle; }
+/* 30 Dec - an official daily close carries its day under the price; the row keeps its height */
+.sc-last.has-close{ overflow:visible; position:relative; top:-3px; } .sc-closeof{ display:block; margin-bottom:-7px; font:600 7px/7px var(--mono); color:#A8A8AE; white-space:nowrap; }
 /* R2 Part A (2 Oct) → C1 (2 Oct, night) · CAPITAL — the company's offering filings, lock-up and first news sighting in FINANCIALS, with cash, capex and coverage beside them */
 .of-chip{ font:700 8px var(--mono); letter-spacing:.08em; border:1px solid currentColor; border-radius:3px; padding:1px 5px; vertical-align:middle; white-space:nowrap; }
 .of-equity{ color:var(--sv5); } .of-convertible{ color:var(--sv4); } .of-atm{ color:var(--sv3); } .of-debt{ color:var(--trend); } .of-unclassified{ color:var(--coin); }
@@ -6245,7 +6247,9 @@ function scopeRowsFromSnapshot(cohort, fav) {
   if (!s || !Array.isArray(s.rows) || Date.now() - s.at > BOARD_SNAPSHOT_MAX_AGE_MS) return null;
   let rows = s.rows.filter((r) => boardScopeHas(cohort, r.t, s.cohByT[r.t]));
   if (isListCoh(cohort)) { const m = listMembers(cohort, fav); rows = rows.filter((r) => m.includes(r.t)); }
-  return rows.map((r) => Object.assign({}, r));
+  rows = rows.map((r) => Object.assign({}, r));
+  if (typeof scOfficialOnto === "function") rows.forEach(scOfficialOnto);   /* 30 Dec - the snapshot may be older than the first macro read */
+  return rows;
 }
 async function fetchBoardRows(cohort = "ALL", fav = []) {
   /* the membership map decides which rows belong to this cohort, so wait for it rather than
@@ -6517,6 +6521,7 @@ async function fetchBoardRows(cohort = "ALL", fav = []) {
         revZero: !!(REVTTM[m.ticker] && REVTTM[m.ticker].zero),
       };
     });
+  if (typeof scOfficialOnto === "function") rows.forEach(scOfficialOnto);   /* 30 Dec - a yield without a live line keeps its official close through this rebuild */
   /* THE LATEST PULL IS THE WHOLE UNIVERSE. Every pull already fetched every table for every ticker and threw all but one
      cohort away, so a cohort switch had nothing to paint until the next pull: the previous cohort's rows stayed under the
      new selection (MEASURED 175-933 ms) or cached rows painted with dashes (MEASURED 16.4 px summary collapse). The built
@@ -8783,7 +8788,7 @@ function boardRowsHTML() {
       '<span class="sc-ctk' + (d.nf ? " has-nf" : "") + '">' + esc(d.t) +
         (d.nf ? '<span class="no-feed" title="' + esc(d.state || "PROVIDER_UNAVAILABLE") + '">' +
           (d.state === "NOT_OBSERVED_BY_STREAM" ? "NO STREAM" : "NO FEED") + '</span>' : "") + "</span>" +
-      '<span class="sc-last" id="lp_' + esc(d.t) + '" title="' + esc(d.priceSource === "MASSIVE_PROVIDER" ? scQuoteObservationLabel(d.quoteObservation) : d.priceSource || "UNKNOWN") + '">' + (d.price != null ? d.price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : (d.state === "CONNECTING" ? SC_PENDING : "—")) + "</span>" +
+      '<span class="sc-last' + (d.closeOf ? " has-close" : "") + '" id="lp_' + esc(d.t) + '" title="' + esc(d.priceSource === "MASSIVE_PROVIDER" ? scQuoteObservationLabel(d.quoteObservation) : d.priceSource || "UNKNOWN") + '">' + (d.price != null ? d.price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + (d.closeOf ? '<i class="sc-closeof">' + esc(d.closeOf) + '</i>' : "") : (d.state === "CONNECTING" ? SC_PENDING : "—")) + "</span>" +
       (d.c == null ? '<span class="sc-chg" id="lc_' + esc(d.t) + '"' + (typeof SC_HELD_PREV !== "undefined" && SC_HELD_PREV[d.t] ? ' data-sc-prev-close-state="HELD" title="' + esc(scHeldPrevTitle(d.t)) + '"' : "") + '>' + (d.state === "CONNECTING" ? SC_PENDING : "—") + '</span>'
         : '<span class="sc-chg ' + (d.c >= 0 ? "up" : "dn") + '" id="lc_' + esc(d.t) + '">' + fmtC(d.c) + "</span>") +
       /* 27 Sep — USUAL DAY left the board for its own room (Alan: "move out of the dashboard table into their own
@@ -29183,12 +29188,26 @@ const SC_MACRO_SYMS = ["VIX", "US10Y", "US5Y", "US30Y", "US3M", "DXY", "DXUSD", 
    declaration, so the earlier poll can call it; it only runs after this script has finished loading. */
 function scMacroOwned(t) { return SC_MACRO_SYMS.includes(String(t || "").toUpperCase()); }
 const SC_MACRO_MS = 30000;
-/* 29 Dec 2026 - FMP's smaller plan (from 3 Jan) refuses some of these: the dollar, the yields, crude. The chart API then answers state
-   NOT_SERVED with no quote. A page that was open when that happened must not keep the last price as if it were now: the row says NO FEED. */
-function scMacroGone(t) {
+/* 29 Dec 2026 - FMP's smaller plan (from 3 Jan) refuses some of these: the yields, crude. The chart API then answers state
+   NOT_SERVED with no quote. A page that was open when that happened must not keep the last price as if it were now: the row says NO FEED.
+   30 Dec - a yield still has the Treasury's official close every evening (daily_close in the same answer): its row shows that close with
+   its day. It is never put into PRICES, so nothing else on the page can take it for a live price. */
+function scOfficialOnto(row) {
+  const o = (window.SC_OFFICIAL_CLOSE || {})[row.t];
+  row.closeOf = o ? o.day : null;
+  if (o) Object.assign(row, { nf: false, state: "OFFICIAL_DAILY_CLOSE", priceSource: "US Treasury, official close of " + o.day, price: o.price, pc: o.prev, c: o.prev ? (o.price / o.prev - 1) * 100 : null });
+}
+function scMacroGone(t, close) {
+  const all = window.SC_OFFICIAL_CLOSE || (window.SC_OFFICIAL_CLOSE = {}), price = Number(close && close.price), prev = Number(close && close.prev_close);
+  if (price > 0 && close.session_et) all[t] = { price, prev: prev > 0 ? prev : null, day: new Date(close.session_et + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }) };
+  else delete all[t];
   let hit = false; delete PRICES[t]; delete prevClose[t];
-  for (const list of [S.rows, typeof ALLROWS !== "undefined" ? ALLROWS : null]) for (const row of list || [])
-    if (row && row.t === t && !row.nf) { row.nf = true; row.state = "NOT_SERVED"; row.price = row.pc = row.c = null; hit = true; }
+  for (const list of [S.rows, typeof ALLROWS !== "undefined" ? ALLROWS : null]) for (const row of list || []) {
+    if (!row || row.t !== t) continue;
+    const before = [row.nf, row.price, row.closeOf || null].join();
+    row.nf = true; row.state = "NOT_SERVED"; row.price = row.pc = row.c = null; scOfficialOnto(row);
+    if ([row.nf, row.price, row.closeOf].join() !== before) hit = true;
+  }
   return hit;
 }
 window.SC_MACRO_TICK = { runs: 0, applied: 0, failures: 0, last_utc: null };
@@ -29198,18 +29217,19 @@ async function scMacroTick() {
     const j = await scJSONOnce(SC_CHART_API + "/macro?symbols=" + encodeURIComponent(SC_MACRO_SYMS.join(",")));   /* M19 §B — deduped; a non-OK status throws HTTP_<status> into the catch below, as "macro <status>" used to */
     let applied = 0, gone = false;
     for (const [t, m] of Object.entries((j && j.macro) || {})) {
-      if (m && m.state === "NOT_SERVED") { if (scMacroGone(t)) gone = true; continue; }
+      if (m && m.state === "NOT_SERVED") { if (scMacroGone(t, m.daily_close)) gone = true; continue; }
       const q = m && m.quote;
       const price = Number(q && q.price), prev = Number(q && q.prev_close);
       if (!q || !isFinite(price) || price <= 0) continue;
       if (isFinite(prev) && prev > 0) prevClose[t] = prev; else delete prevClose[t];
+      if (window.SC_OFFICIAL_CLOSE && window.SC_OFFICIAL_CLOSE[t]) { delete window.SC_OFFICIAL_CLOSE[t]; gone = true; }   /* served again: the board drops the close's label */
       patch(t, price, "PROVIDER");
       const targets = [];
       const rS = (S.rows || []).find((x) => x.t === t); if (rS) targets.push(rS);
       const rA = (typeof ALLROWS !== "undefined" && ALLROWS) ? ALLROWS.find((x) => x.t === t) : null;
       if (rA && rA !== rS) targets.push(rA);
       for (const row of targets) {
-        row.nf = false; row.state = "OK"; row.priceSource = "FMP_LIVE_QUOTE"; row.price = price;
+        row.nf = false; row.state = "OK"; row.priceSource = "FMP_LIVE_QUOTE"; row.price = price; row.closeOf = null;
         row.pc = isFinite(prev) && prev > 0 ? prev : null;
         row.c = row.pc ? (price / row.pc - 1) * 100 : null;
       }

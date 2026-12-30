@@ -71,12 +71,27 @@ test("a name the source stopped serving has an emptied stored price: the row is 
   assert.deepEqual(rows.map((r) => r.ticker), ["GCUSD"]);
 });
 
+const goneFn = html.match(/function scOfficialOnto\(row\) \{[\s\S]*?\n\}\nfunction scMacroGone\(t, close\) \{[\s\S]*?\n\}\n/)?.[0];
+const goneIn = (PRICES, prevClose, S, window = {}) => new Function("PRICES", "prevClose", "S", "window", goneFn + "return scMacroGone;")(PRICES, prevClose, S, window);
+
 test("a page that is open when a macro name stops being served withdraws its price at the next macro read (29 Dec)", () => {
-  const fn = html.match(/function scMacroGone\(t\) \{[\s\S]*?\n\}\n/)?.[0]; assert.ok(fn);
+  assert.ok(goneFn);
   const PRICES = { DXUSD: 106.5, GCUSD: 3565 }, prevClose = { DXUSD: 106.4 }, S = { rows: [{ t:"DXUSD", nf:false, price:106.5, pc:106.4, c:0.1 }, { t:"GCUSD", nf:false, price:3565, c:0 }] };
-  const gone = new Function("PRICES", "prevClose", "S", fn + "return scMacroGone;")(PRICES, prevClose, S);
+  const gone = goneIn(PRICES, prevClose, S);
   assert.equal(gone("DXUSD"), true); assert.equal(gone("DXUSD"), false, "the board is repainted once, not every 30 seconds");
-  assert.deepEqual(S.rows[0], { t:"DXUSD", nf:true, price:null, pc:null, c:null, state:"NOT_SERVED" });
+  assert.deepEqual(S.rows[0], { t:"DXUSD", nf:true, price:null, pc:null, c:null, state:"NOT_SERVED", closeOf:null });
   assert.equal(S.rows[1].price, 3565); assert.deepEqual(PRICES, { GCUSD: 3565 });
-  assert.match(html, /if \(m && m\.state === "NOT_SERVED"\) \{ if \(scMacroGone\(t\)\) gone = true; continue; \}/);
+  assert.match(html, /if \(m && m\.state === "NOT_SERVED"\) \{ if \(scMacroGone\(t, m\.daily_close\)\) gone = true; continue; \}/);
+});
+
+test("a yield without a live line shows the Treasury's official close with its day, and never enters the live prices (30 Dec)", () => {
+  const PRICES = { US10Y: 5.061 }, prevClose = { US10Y: 5.04 }, window = {}, S = { rows: [{ t:"US10Y", nf:false, price:5.061, pc:5.04, c:0.42 }] };
+  const gone = goneIn(PRICES, prevClose, S, window), close = { price:5.07, prev_close:5.04, session_et:"2026-12-29", basis:"OFFICIAL_DAILY_CLOSE" };
+  assert.equal(gone("US10Y", close), true); assert.equal(gone("US10Y", close), false, "repainted once");
+  const r = S.rows[0]; assert.equal(r.nf, false); assert.equal(r.state, "OFFICIAL_DAILY_CLOSE"); assert.equal(r.price, 5.07); assert.equal(r.closeOf, "29 Dec"); assert.equal(+r.c.toFixed(3), 0.595);
+  assert.deepEqual(PRICES, {}, "no live price"); assert.deepEqual(prevClose, {});
+  assert.equal(gone("US10Y", { ...close, price:5.1, prev_close:5.07, session_et:"2026-12-30" }), true, "the next evening's close"); assert.equal(r.closeOf, "30 Dec");
+  assert.equal(gone("US10Y"), true, "no official close either: NO FEED"); assert.equal(r.nf, true); assert.equal(r.price, null);
+  /* the rows are rebuilt every 45 s from the stored tables, and a cohort switch paints from the last pull: the close is put back on them; a served line removes it */
+  assert.equal(html.match(/rows\.forEach\(scOfficialOnto\)/g).length, 2, "after a rebuild, and after a cohort switch"); assert.match(html, /delete window\.SC_OFFICIAL_CLOSE\[t\]; gone = true;/); assert.match(html, /d\.closeOf \? '<i class="sc-closeof">'/);
 });
