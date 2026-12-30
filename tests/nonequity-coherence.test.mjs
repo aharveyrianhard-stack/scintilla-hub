@@ -62,3 +62,21 @@ test("the tape asks the provider for its own symbols, so an aged-out stored row 
   assert.match(html, /if \(window\.SC_CLEAN_READS\) await scApplyProviderQuotes\(_tix, \[\.\.\.new Set\(\[\.\.\.Object\.keys\(_tix\), \.\.\.MACRO_SET, \.\.\.inComp\]\)\]\);/);
   assert.match(html, /const all = Object\.values\(_tix\)\.filter\(\(q\) => q\.price != null && inComp\.has\(q\.ticker\)\)/);
 });
+
+test("a name the source stopped serving has an emptied stored price: the row is dropped, so it reads NO FEED (29 Dec)", () => {
+  const rows = scCoherentRetainedQuotes([
+    { ticker:"DXUSD", price:null, change:null, chg_pct:null, prev_close:null, updated_ts:new Date().toISOString() },
+    { ticker:"GCUSD", price:3565.7, change:1.5, chg_pct:0.04, prev_close:3564.2, updated_ts:new Date().toISOString() },
+  ]);
+  assert.deepEqual(rows.map((r) => r.ticker), ["GCUSD"]);
+});
+
+test("a page that is open when a macro name stops being served withdraws its price at the next macro read (29 Dec)", () => {
+  const fn = html.match(/function scMacroGone\(t\) \{[\s\S]*?\n\}\n/)?.[0]; assert.ok(fn);
+  const PRICES = { DXUSD: 106.5, GCUSD: 3565 }, prevClose = { DXUSD: 106.4 }, S = { rows: [{ t:"DXUSD", nf:false, price:106.5, pc:106.4, c:0.1 }, { t:"GCUSD", nf:false, price:3565, c:0 }] };
+  const gone = new Function("PRICES", "prevClose", "S", fn + "return scMacroGone;")(PRICES, prevClose, S);
+  assert.equal(gone("DXUSD"), true); assert.equal(gone("DXUSD"), false, "the board is repainted once, not every 30 seconds");
+  assert.deepEqual(S.rows[0], { t:"DXUSD", nf:true, price:null, pc:null, c:null, state:"NOT_SERVED" });
+  assert.equal(S.rows[1].price, 3565); assert.deepEqual(PRICES, { GCUSD: 3565 });
+  assert.match(html, /if \(m && m\.state === "NOT_SERVED"\) \{ if \(scMacroGone\(t\)\) gone = true; continue; \}/);
+});

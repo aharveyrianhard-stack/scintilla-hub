@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <base href="/">
-<!-- TRIAL COPY (27 Sep): company view round 3 (R3, candidate/company-view-r3-20260927, built from d541aaf) served beside the live Hub for Alan to try. The live page at / is unchanged. -->
+<!-- TRIAL COPY (27 Sep): company view round 3 (R3, candidate/company-view-r3-20260927, built from 6a2fdcf) served beside the live Hub for Alan to try. The live page at / is unchanged. -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>SCINTILLA</title>
@@ -5981,6 +5981,7 @@ function scCoherentRetainedQuotes(rows) {
   if (!Array.isArray(rows)) return rows;
   const maxAgeMs = 4 * 86400e3, now = Date.now();   // self-contained: the tests extract this function alone
   return rows.filter((row) => {
+    if (row && row.price === null) return false;   // 29 Dec 2026: emptied because the source no longer serves the name - NO FEED, not a dash
     if (!row || !row.updated_ts) return true;
     const at = Date.parse(row.updated_ts);
     return !isFinite(at) || now - at <= maxAgeMs;
@@ -29184,13 +29185,22 @@ const SC_MACRO_SYMS = ["VIX", "US10Y", "US5Y", "US30Y", "US3M", "DXY", "DXUSD", 
    declaration, so the earlier poll can call it; it only runs after this script has finished loading. */
 function scMacroOwned(t) { return SC_MACRO_SYMS.includes(String(t || "").toUpperCase()); }
 const SC_MACRO_MS = 30000;
+/* 29 Dec 2026 - FMP's smaller plan (from 3 Jan) refuses some of these: the dollar, the yields, crude. The chart API then answers state
+   NOT_SERVED with no quote. A page that was open when that happened must not keep the last price as if it were now: the row says NO FEED. */
+function scMacroGone(t) {
+  let hit = false; delete PRICES[t]; delete prevClose[t];
+  for (const list of [S.rows, typeof ALLROWS !== "undefined" ? ALLROWS : null]) for (const row of list || [])
+    if (row && row.t === t && !row.nf) { row.nf = true; row.state = "NOT_SERVED"; row.price = row.pc = row.c = null; hit = true; }
+  return hit;
+}
 window.SC_MACRO_TICK = { runs: 0, applied: 0, failures: 0, last_utc: null };
 async function scMacroTick() {
   if (typeof document !== "undefined" && document.hidden) return;
   try {
     const j = await scJSONOnce(SC_CHART_API + "/macro?symbols=" + encodeURIComponent(SC_MACRO_SYMS.join(",")));   /* M19 §B — deduped; a non-OK status throws HTTP_<status> into the catch below, as "macro <status>" used to */
-    let applied = 0;
+    let applied = 0, gone = false;
     for (const [t, m] of Object.entries((j && j.macro) || {})) {
+      if (m && m.state === "NOT_SERVED") { if (scMacroGone(t)) gone = true; continue; }
       const q = m && m.quote;
       const price = Number(q && q.price), prev = Number(q && q.prev_close);
       if (!q || !isFinite(price) || price <= 0) continue;
@@ -29213,6 +29223,7 @@ async function scMacroTick() {
       }
       applied++;
     }
+    if (gone && typeof updateBoard === "function") updateBoard();
     window.SC_MACRO_TICK.runs++; window.SC_MACRO_TICK.applied += applied;
     window.SC_MACRO_TICK.last_utc = new Date().toISOString();
     try { if (typeof updateLive === "function") updateLive(); } catch (_) {}
