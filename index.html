@@ -6543,7 +6543,7 @@ async function fetchCompanyData(t) {
     Promise.resolve(pr).catch(() => []),
     new Promise((res) => setTimeout(() => res([]), 4000)),
   ]);
-  const [quote, prof, comp, rib, fund, est, rat, pt, nws, evs, ctx, finh, finq, balh, cfh, rblk, ratios, tran, rels, grds, etfi, etfh, csum, ckeys, balq] = (await Promise.all([
+  const [quote, prof, comp, rib, fund, est, rat, pt, nws, evs, ctx, finh, finq, balh, cfh, rblk, ratios, tran, rels, grds, etfi, etfh, csum, ckeys, balq, secf] = (await Promise.all([
     pg("live_quotes?ticker=eq." + e + "&select=ticker,price,change,chg_pct,prev_close,updated_ts").then(scCoherentRetainedQuotes),   // FIX 2 — DB serves chg_pct + prev_close
     pg("company_profile?ticker=eq." + e + "&select=ticker,name,exchange,sector,industry,market_cap,beta,avg_volume,range_52wk,shares_out,price,is_etf,is_fund,website,description,shares_outstanding,float_shares,dividend_per_share,dividend_yield,ex_dividend_date,facts_as_of,ir_url,updated_ts"),   // H8 (2 Oct) — the STATS facts: shares outstanding, the float, the last dividend / ex-date / yield, and the date FMP gave them (facts_as_of); is_fund is read but never gates earnings (FMP flags O, a REIT, as a fund)   // GO-LIVE FIX 3 — is_etf gates the financial tabs; R43 — website,description feed the EVENTS header; NEW — ir_url feeds the investor-relations link (honest: only shown when present)
     pg("composite_staged?ticker=eq." + e + "&tf=eq.D&select=composite,trend,momentum,updated_ts&order=updated_ts.desc&limit=1"),
@@ -6573,6 +6573,7 @@ async function fetchCompanyData(t) {
     pg(coCallSumPath(e)).catch(() => []),   // keys only: WHICH of this company's calls have a stored summary (one small request per company open; the text is fetched when a card's Call summary is opened)
     pg(coCallKeysPath(e)).catch(() => []),   // keys only: which of this company's calls are stored at all - the cards' Transcript control needs it HERE (it used to depend on an index only the master EVENTS feed loads, so on a company's own tab the control never appeared: measured 0 of 20 cards)
     pg("balance_history?ticker=eq." + e + "&period=in.(Q1,Q2,Q3,Q4)&select=period,fiscal_year,fiscal_date,cash_and_equiv,total_debt,net_debt,total_assets,total_liabilities,total_equity,current_assets,current_liabilities,inventory&order=fiscal_date.desc&limit=1").catch(() => []),   // R3 — the newest balance sheet (a quarter), beside the fiscal years
+    pg("news?ticker=eq." + e + "&feed=eq.sec&select=ticker,title,snippet,site,feed,url,published_ts&order=published_ts.desc&limit=6").catch(() => []),   // 29 Dec — this company's SEC filings (insider buys, stakes, 8-Ks, share offerings)
   ].map(bound)));
   const q = quote[0] || {}, p = prof[0] || {}, d0 = comp[0] || {};
   /* P0-E: same Geiger authority on the company view as on the board. */
@@ -6603,7 +6604,7 @@ async function fetchCompanyData(t) {
     stats: { statsTabs: [] },
     estimates: { fc: null },
     financials: {},
-    news: nws || [], social: [], events: evs || [],
+    news: nws || [], _sec: secf || [], social: [], events: evs || [],
     read: buildRead(t, ctx[0] || null, d, price, fund[0] || null, est || [], rbMap, rbAt),   // FIX 3 + GO-LIVE FIX 2
     _profile: p, _fund: fund[0] || null, _est: est || [],
     _ratings: rat[0] || null, _pt: pt[0] || null,
@@ -12398,6 +12399,15 @@ function syncBoardSel() {
   if (row) row.classList.add("sel");
 }
 
+/* 29 Dec — the header title is drawn from the stub, often before any price is known. Prices now change once a minute, so
+   the payload fills it the moment it lands instead of leaving a dash until the next price. */
+function coHeadFill(d) {
+  const px = el("coPx"), pc = el("coPrev"), base = d ? num(prevClose[d.t]) : null;
+  if (!px || !d || d.price == null || LEFT_T !== d.t) return;
+  scSetText(px, fmtPxIdent(d.price));
+  if (d.chg != null) { px.style.color = d.chg >= 0 ? "var(--bull)" : "var(--bear)"; identDirClass(px, d.chg); identChgSet(el("coChg"), d.chg); }
+  if (pc && base) scSetText(pc, "Prev " + fmtPxIdent(base));
+}
 /* fetch this ticker's company payload (cached on S.coData) then repaint the left
    panel. ROT_TOKEN guards against a slow load painting after we've moved on. */
 function loadLeft(t) {
@@ -12446,6 +12456,7 @@ function loadLeft(t) {
       const keepGsum = (S.coData && S.coData.t === t) ? S.coData._gsum : null;
       if (keepGsum && !d._gsum) d._gsum = keepGsum;
       S.coData = d;                               // <-- FULL payload now in S.coData (no _loading flag)
+      coHeadFill(d);
       /* Repaint the active tab so the data that just landed is rendered. The GEIGER
          tile is already live from the light path, so only its body is left alone;
          every other tab (which may have shown "loading…") repaints with real data. */
@@ -23646,9 +23657,13 @@ function coTabHTML(data) {
     case "ESTIMATES":  return nonOp ? nonOpTabHTML(data) : estimatesTabHTML(data);
     case "COMPS":      return nonOp ? nonOpTabHTML(data) : compsTabHTML(data);   // C2 — the comps, their own tab
     case "FINANCIALS": return (data._profile && (data._profile.is_etf === true || data._profile.is_etf === "true")) ? etfPanelHTML(data) : (nonOp ? nonOpTabHTML(data) : financialsTabHTML(data));   // FIX 4 — wired from fundamentals_history; ETF/fund → real holdings+AUM panel, not the honest-empty stub
-    case "NEWS":       return (data.news && data.news.length)
-                         ? dedupeNews(data.news).map((n) => newsArtHTML(n)).join("")   // R21 FIX 5 — company tab deduped too
-                         : '<div class="sc-senttxt">No recent headlines for $' + esc(data.t) + ".</div>";
+    case "NEWS": {
+      /* 29 Dec — the filings lead, so a busy name's headlines do not bury them. Alan: "SEC tracking ... for hub names on the hub". */
+      const sec = data._sec || [], rest = dedupeNews((data.news || []).filter((n) => n.feed !== "sec"));   // R21 FIX 5 — company tab deduped too
+      return (sec.length ? '<h3 class="fn3-h">SEC FILINGS <span>insider buys, stakes, share offerings and company events, newest first</span></h3>' +
+          sec.map((n) => newsArtHTML(n)).join("") + '<h3 class="fn3-h">HEADLINES</h3>' : "") +
+        (rest.length ? rest.map((n) => newsArtHTML(n)).join("") : '<div class="sc-senttxt">No recent headlines for $' + esc(data.t) + ".</div>");
+    }
     case "SOCIAL":     return coSocialHTML(data);   // R3 — keyword mentions on X and YouTube
     case "EVENTS":     return nonOp ? nonOpTabHTML(data) : coEventsHTML(data);
     case "READ":       return readPanelHTML(data);   // ReadPanel is now a tab (Verdict/Business/Catalysts/Watch = sub-tabs inside)
@@ -28198,7 +28213,8 @@ function patch(t, price, src) {
     }
     if (typeof LEFT_T !== "undefined" && LEFT_T === t) {
       if (S.coData && S.coData.t === t) S.coData.chg = sameChange;
-      const sameCompany = el("coChg"), samePrev = el("coPrev");
+      const sameCompany = el("coChg"), samePrev = el("coPrev"), samePx = el("coPx");
+      if (samePx) scSetText(samePx, fmtPxIdent(price));   /* 29 Dec — a header drawn before its first price kept its dash until the price next moved */
       if (typeof identChgSet === "function") { identChgSet(sameCompany, sameChange); identDirClass(el("coPx"), sameChange); }   /* H4 — text AND colour */
       else scSetText(sameCompany, sameChange == null ? "—" : fmtC(sameChange));
       scSetText(samePrev, pc0 && isFinite(pc0) ? "Prev " + fmtPxIdent(pc0) : "");
@@ -29154,7 +29170,7 @@ function scScheduleTick (fast) {
   const backoff = Math.min(8, Math.pow(2, SC_TICK_FAILS));   // 1,2,4,8x on consecutive failures
   SC_TICK_TIMER = setTimeout(scProviderTick, fast ? SC_TICK_WAIT_MS : base * backoff);
 }
-scScheduleTick();
+scScheduleTick(true);   /* 29 Dec — the first look at once: a tick is 20 s now, too long to wait on a fresh page */
 if (typeof document !== "undefined") document.addEventListener("visibilitychange", scScheduleTick);
 /* LIVE MACRO (23 Sep 2026). VIX, the dollar, the rates, oil, gold and silver are not shares, so the equity tick
    above never prices them; the dashboard showed whatever the stored table held. The chart API's /macro carries
