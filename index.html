@@ -6600,11 +6600,12 @@ async function fetchCompanyData(t) {
   const d = { g: num(d0.composite) || 0, tr: num(d0.trend) || 0, mo: num(d0.momentum) || 0, asOf: d0.updated_ts || null, live: liveRead };
   /* P0-F: same provider authority on the company view as on the board. */
   if (window.SC_CLEAN_READS && q && q.ticker) { const _i = { [q.ticker]: q }; await scApplyProviderQuotes(_i, [q.ticker]); }
-  const price = PRICES[t] != null ? PRICES[t] : num(q.price);
+  const oc = (window.SC_OFFICIAL_CLOSE || {})[t] || null;   /* 30 Dec - a yield without a live line: the Treasury's official close, named as one */
+  const price = PRICES[t] != null ? PRICES[t] : oc ? oc.price : num(q.price);
   if (num(q.prev_close) != null) prevClose[t] = num(q.prev_close);   // FIX 2 — served base for live patches
   return {
-    t, name: p.name ? p.name + " · " + (p.exchange || "") : "",
-    price, chg: num(q.chg_pct) != null ? num(q.chg_pct) : num(q.change),   // FIX 2 — chg_pct from the DB, never computed
+    t, name: p.name ? p.name + " · " + (p.exchange || "") : oc ? "Treasury close, " + oc.day : "",
+    price, chg: oc && oc.prev ? (oc.price / oc.prev - 1) * 100 : num(q.chg_pct) != null ? num(q.chg_pct) : num(q.change),   // FIX 2 — chg_pct from the DB, never computed
     /* tapes: d — VerdictTape wiring removed per Alan 2026-06-11 */
     geiger: { geiger: d.g, band: "", fam: { trend: d.tr, momentum: d.mo } },
     stats: { statsTabs: [] },
@@ -29207,6 +29208,11 @@ function scMacroGone(t, close) {
     const before = [row.nf, row.price, row.closeOf || null].join();
     row.nf = true; row.state = "NOT_SERVED"; row.price = row.pc = row.c = null; scOfficialOnto(row);
     if ([row.nf, row.price, row.closeOf].join() !== before) hit = true;
+  }
+  const o = all[t], d = S.coData;   /* the header of a company view that is open on this name */
+  if (d && d.t === t && d.price !== (o ? o.price : null)) {
+    d.price = o ? o.price : null; d.chg = o && o.prev ? (o.price / o.prev - 1) * 100 : null; if (o) d.name = "Treasury close, " + o.day;
+    if (typeof identPaint === "function") identPaint();
   }
   return hit;
 }

@@ -91,7 +91,9 @@ test("a yield without a live line shows the Treasury's official close with its d
   const r = S.rows[0]; assert.equal(r.nf, false); assert.equal(r.state, "OFFICIAL_DAILY_CLOSE"); assert.equal(r.price, 5.07); assert.equal(r.closeOf, "29 Dec"); assert.equal(+r.c.toFixed(3), 0.595);
   assert.deepEqual(PRICES, {}, "no live price"); assert.deepEqual(prevClose, {});
   assert.equal(gone("US10Y", { ...close, price:5.1, prev_close:5.07, session_et:"2026-12-30" }), true, "the next evening's close"); assert.equal(r.closeOf, "30 Dec");
-  assert.equal(gone("US10Y"), true, "no official close either: NO FEED"); assert.equal(r.nf, true); assert.equal(r.price, null);
+  /* a company view that is open on the yield: the header takes the close and names it, and never keeps the last live price */
+  S.coData = { t:"US10Y", name:"", price:5.061, chg:0.42 }; gone("US10Y", close); assert.equal(S.coData.price, 5.07); assert.equal(S.coData.name, "Treasury close, 29 Dec"); assert.equal(+S.coData.chg.toFixed(3), 0.595);
+  assert.equal(gone("US10Y"), true, "no official close either: NO FEED"); assert.equal(r.nf, true); assert.equal(r.price, null); assert.equal(S.coData.price, null); assert.equal(S.coData.chg, null);
   /* the rows are rebuilt every 45 s from the stored tables, and a cohort switch paints from the last pull: the close is put back on them; a served line removes it */
   assert.equal(html.match(/rows\.forEach\(scOfficialOnto\)/g).length, 2, "after a rebuild, and after a cohort switch"); assert.match(html, /delete window\.SC_OFFICIAL_CLOSE\[t\]; gone = true;/); assert.match(html, /d\.closeOf \? '<i class="sc-closeof">'/);
 });
