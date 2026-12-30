@@ -14,7 +14,7 @@
 
 import { pathToFileURL } from "node:url";
 
-const API = "https://scintilla-massive-chart-api.fly.dev";
+const API = "https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api";
 
 export const RULES = {
   pole_days: 10,          // the run is measured over this many finished days

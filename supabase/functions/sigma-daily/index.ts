@@ -13,7 +13,9 @@
 //   3. It never writes a half-known day: the newest day waits while names that traded the session before are still
 //      missing its bar, and a name the chart API failed for holds the run (see topup.mjs). The response says what waited.
 //   4. Keys come from this function's own environment (SUPABASE_SERVICE_ROLE_KEY) and are never printed.
-//   5. Bounded: one read of sigma_day_counts, one /universe, one /candles per name (~100 bars each), in chunks.
+//   5. Bounded: one read of sigma_day_counts, one /universe, one /candles-multi per 100 names (~100 bars each).
+//      A name the service has no bars for (delisted) is named in the response and holds nothing: from 28 to 29 Dec 2026 three
+//      delisted names answered 404 one by one, counted as failures, and no day was written.
 //
 // MODES.
 //   (no query)          — from the newest stored date to the newest settled session.
@@ -22,18 +24,17 @@
 //   ?dry=1              — plan and report, write nothing.
 //   ?force=1            — write the newest day even if some names' bars are late (a coordinator's forced run).
 import { planTopUp, barsNeeded, SIGMA_TOPUP_VERSION } from "./topup.mjs";
+import { groupsOf, readDaily } from "../_shared/daily-bars.mjs";
 import { RULES } from "../scintillas-detect/rules.mjs";
 
 const SB = Deno.env.get("SUPABASE_URL")!;
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const CHART = Deno.env.get("SC_CHART_API") || "https://scintilla-massive-chart-api.fly.dev";
+const CHART = Deno.env.get("SC_CHART_API") || "https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api";
 const MAX_SYMBOLS = 1200;          // the served universe is 486; the cap is a stop, not a target
-const CHUNK = 12;                  // names fetched in parallel
 const UPSERT_ROWS = 500;
 const SOURCE = "chart-api:/candles?tf=1d";   // the same provenance the backfill stamps: same bars, same test
 
 const sbHeaders = { apikey: SERVICE, Authorization: "Bearer " + SERVICE, "content-type": "application/json" };
-const barsOf = (c: any) => (c.series || c.candles || c.bars || c.rows || []) as any[];
 
 async function chartGet(path: string) {
   for (let k = 0; k < 3; k++) {
@@ -83,12 +84,14 @@ Deno.serve(async (req) => {
       symbols = (universe.symbols || universe.universe || []).map((s: any) => (typeof s === "string" ? s : s.symbol)).filter(Boolean);
     }
     symbols = symbols.slice(0, MAX_SYMBOLS);
-    const barsBySymbol: Record<string, any[]> = {}, failed: string[] = [];
-    for (let i = 0; i < symbols.length; i += CHUNK) {
-      await Promise.all(symbols.slice(i, i + CHUNK).map(async (sym) => {
-        try { barsBySymbol[sym] = barsOf(await chartGet(`/candles?symbol=${encodeURIComponent(sym)}&tf=1d&limit=${limit}`)); }
-        catch (e) { failed.push(sym + ": " + String((e as Error).message || e).slice(0, 60)); }
-      }));
+    const barsBySymbol: Record<string, any[]> = {}, failed: string[] = [], noBars: string[] = [];
+    for (const group of groupsOf(symbols)) {
+      const got = await readDaily(chartGet, group, limit);
+      for (const sym of group) {
+        if (got[sym].failed) failed.push(sym + ": " + got[sym].failed);
+        else if (!got[sym].bars.length) noBars.push(sym);
+        else barsBySymbol[sym] = got[sym].bars;
+      }
     }
     const plan = planTopUp(barsBySymbol, RULES, { since, force, failed: failed.map((f) => f.split(":")[0]) });
     const events = plan.events.map((e: any) => ({ ...e, source: SOURCE }));
@@ -99,7 +102,7 @@ Deno.serve(async (req) => {
     }
     return Response.json({
       ok: true, version: SIGMA_TOPUP_VERSION, rules_version: RULES.version, dry, force, since, bars_per_name: limit,
-      names: Object.keys(barsBySymbol).length, failed, newest_bar: plan.newest_bar,
+      names: Object.keys(barsBySymbol).length, failed, no_bars: noBars, newest_bar: plan.newest_bar,
       dates_written: plan.written_dates, held: plan.held, lagging: plan.lagging,
       planned: { sigma_events_daily: events.length, sigma_day_counts: only.length ? 0 : plan.counts.length },
       added: dry ? "nothing (dry run)" : { sigma_events_daily: wroteE, sigma_day_counts: wroteC },

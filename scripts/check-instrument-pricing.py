@@ -11,7 +11,7 @@ Nothing is written anywhere. Output: data/instrument-pricing-20260924.json
 import json, os, re, sys, time, urllib.request, urllib.error, datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-API = "https://scintilla-massive-chart-api.fly.dev"
+API = "https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api"
 ROWS = ["ADAUSD", "AVAXUSD", "BTCUSD", "CLUSD", "DOGEUSD", "DXUSD", "ESUSD", "ETHUSD", "GCUSD",
         "LINKUSD", "LTCUSD", "NQUSD", "SIUSD", "SOLUSD", "US10Y", "US2S10S", "US2Y", "US30Y",
         "US3M", "US5Y", "VIX", "XRPUSD"]

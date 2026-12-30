@@ -31,7 +31,7 @@ const ADMISSION = "/Users/alanharvey/SCINTILLA 0.5/_worktrees/provider-admission
 const ADMISSION_V3 = "/Users/alanharvey/SCINTILLA 0.5/_worktrees/provider-admission-v3-20260928/control/ADMISSION_V3_CANDIDATES.json";
 const ADMIT_V3_S1 = "/Users/alanharvey/SCINTILLA 0.5/_archive/admission-v3-20260928/S1-admit-candidates.txt";
 const PROFILES_V3 = join(ROOT, "data/market-map-profiles-v3-20260929.json");
-const CHART_API = "https://scintilla-massive-chart-api.fly.dev";
+const CHART_API = "https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api";
 const TOP_HOLDINGS = 10;
 
 /* ---------- inputs ---------- */

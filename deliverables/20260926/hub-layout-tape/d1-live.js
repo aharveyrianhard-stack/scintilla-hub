@@ -8,7 +8,7 @@
   "use strict";
   const SB = "https://wadinxqplrggagkvrdag.supabase.co";
   const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
-  const API = LOCAL ? "/__chart" : "https://scintilla-massive-chart-api.fly.dev";
+  const API = LOCAL ? "/__chart" : "https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api";
   const stats = { reads: 0, failed: 0, bytes: 0, log: [] };
   let KEY = null, keyP = null;
   function note(path, ok, ms, n) {

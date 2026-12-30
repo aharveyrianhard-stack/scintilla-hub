@@ -18,7 +18,7 @@ Cache:  --cache <dir> reads the same payloads from disk so the build is repeatab
 import json, os, re, sys, urllib.request, statistics, hashlib, datetime, argparse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-API = "https://scintilla-massive-chart-api.fly.dev"
+API = "https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api"
 
 def creds():
     s = open(os.path.join(ROOT, "index.html"), encoding="utf-8", errors="ignore").read()

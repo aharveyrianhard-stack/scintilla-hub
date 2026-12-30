@@ -29,7 +29,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const opt = (k) => args.includes(k) ? args[args.indexOf(k) + 1] : null;
 const CACHE = opt("--cache"); const FETCH = args.includes("--fetch");
-const API = "https://scintilla-massive-chart-api.fly.dev";
+const API = "https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api";
 if (!CACHE) { console.error("--cache <dir> is required"); process.exit(2); }
 fs.mkdirSync(CACHE, { recursive: true });
 

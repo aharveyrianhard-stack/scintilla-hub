@@ -18,7 +18,7 @@ test("the page reads every snapshot file it draws, and nothing else fetches", ()
     assert.ok(html.includes(n), `the page never asks for ${n}`);
   }
   assert.equal(html.match(/fetch\(/g).length, 1, "one fetch, of the snapshot; the page calls no provider");
-  assert.ok(!/scintilla-massive-chart-api/.test(html), "the page must not call the chart API on load");
+  assert.ok(!/scintilla-massive-chart-api|v1\/chart-api/.test(html), "the page must not call the chart API on load");
 });
 
 test("every measurement on the page carries where it came from and when", () => {

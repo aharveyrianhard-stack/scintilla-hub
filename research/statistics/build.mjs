@@ -16,7 +16,7 @@ const args = process.argv.slice(2);
 const opt = (k) => args.includes(k) ? args[args.indexOf(k) + 1] : null;
 const cache = opt("--cache"), earningsFile = opt("--earnings"), s6Out = opt("--out");
 const s6Only = args.includes("--s6-only"), fixture = args.includes("--fixture");
-const API = "https://scintilla-massive-chart-api.fly.dev";
+const API = "https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api";
 const TARGETS = opt("--targets")?.split(",") ?? ["GOOGL", "NBIS", "AVGO", "BE", "AMZN", "VST", "MU", "WMT"];     // public.station_targets, 25 Sep
 const FUNDS = opt("--funds")?.split(",") ?? ["SPY", "QQQ", "DIA", "IWM", "SMH"];
 

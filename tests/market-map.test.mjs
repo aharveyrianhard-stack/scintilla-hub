@@ -74,7 +74,7 @@ test("every served ticker matches the recorded /universe exactly, and every univ
 test("the recorded universe is still the live one (skips when the chart API cannot be reached)", async (t) => {
   let live;
   try {
-    const r = await fetch("https://scintilla-massive-chart-api.fly.dev/universe", { headers: { Origin: "https://scintillahub.ai" }, signal: AbortSignal.timeout(8000) });
+    const r = await fetch("https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api/universe", { headers: { Origin: "https://scintillahub.ai" }, signal: AbortSignal.timeout(8000) });
     live = await r.json();
   } catch (e) { t.skip("chart API unreachable: " + e.message); return; }
   if (live.universe_sha256 !== D.provenance.universe.sha256) {
@@ -114,7 +114,7 @@ test("no reading is stored in the node list: Geigers, prices and changes are rea
 test("the page: one CDN, no random numbers, hollow placeholders, the scintillate hook left unwired", () => {
   const srcs = [...PAGE.matchAll(/https?:\/\/[^"'`\s)]+/g)].map((m) => m[0]);
   for (const u of srcs) {
-    assert.ok(/^https:\/\/(cdn\.jsdelivr\.net\/npm\/|scintilla-massive-chart-api\.fly\.dev|station\.scintillahub\.ai\/)/.test(u), "unexpected URL " + u);
+    assert.ok(/^https:\/\/(cdn\.jsdelivr\.net\/npm\/|wadinxqplrggagkvrdag\.supabase\.co\/functions\/v1\/chart-api|station\.scintillahub\.ai\/)/.test(u), "unexpected URL " + u);
   }
   assert.ok(!/Math\.random/.test(PAGE), "the page must never invent a reading");
   assert.match(PAGE, /waiting for admission/);

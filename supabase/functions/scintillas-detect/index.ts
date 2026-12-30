@@ -34,17 +34,17 @@ import {
    a test pins the two together). Two families, either one fires: the move against the name's own usual
    day, and a plain percentage floor, both per asset class. */
 import { RULES } from "./rules.mjs";
+import { groupsOf, readDaily } from "../_shared/daily-bars.mjs";
 
 const SB = Deno.env.get("SUPABASE_URL")!;
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const CHART = Deno.env.get("SC_CHART_API") || "https://scintilla-massive-chart-api.fly.dev";
+const CHART = Deno.env.get("SC_CHART_API") || "https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api";
 /* M48: the prefilter must stay BELOW the lowest bar any rule can fire on, or a rule in the file
    would be unreachable intraday. The lowest is the smallest "at least this much" in price.* . */
 const PREFILTER_PCT = Math.min(0.5, ...Object.values(RULES.price as Record<string, any>)
   .map((p: any) => Number(p.x_usual_needs_move_pct)).filter((n: number) => Number.isFinite(n)));
 const MAX_CANDLE_FETCH = 140;   // hard ceiling on daily-bar reads per run
 const CANDLE_DAYS = 90;         // ~60 trading days -> a 20-day volatility is comfortably covered
-const CONCURRENCY = 6;
 
 const sbHeaders = { apikey: SERVICE, Authorization: "Bearer " + SERVICE, "content-type": "application/json" };
 
@@ -57,14 +57,6 @@ async function chartGet(path: string) {
   const r = await fetch(CHART + path, { headers: { origin: "https://scintillahub.ai" } });
   if (!r.ok) throw new Error("chart " + path.split("?")[0] + " -> " + r.status);
   return await r.json();
-}
-/* run a bounded number of requests at a time — the chart API is one small machine */
-async function pool<T, R>(items: T[], n: number, fn: (x: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = []; let i = 0;
-  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
-    while (i < items.length) { const k = i++; out[k] = await fn(items[k]); }
-  }));
-  return out;
 }
 const iso = (d: Date) => d.toISOString();
 const dayKey = (d: Date) => d.toISOString().slice(0, 10);
@@ -126,17 +118,16 @@ Deno.serve(async (req) => {
       report.notes.push("capped at " + MAX_CANDLE_FETCH + " daily-bar reads: the biggest movers first");
     }
     const historyBySymbol: Record<string, any[]> = {};
-    await pool(candidates, CONCURRENCY, async (q: any) => {
-      try {
-        /* the chart API's daily bars: tf=1d&limit=N, answered under "series", t in epoch ms */
-        const c = await chartGet("/candles?symbol=" + encodeURIComponent(q.symbol) + "&tf=1d&limit=" + CANDLE_DAYS);
-        const bars = (c.series || c.candles || c.bars || c.rows || []) as any[];
-        const dayOf = (b: any) => { const t = b.t ?? b.time ?? b.date;
-          return typeof t === "number" ? new Date(t).toISOString().slice(0, 10) : String(t || "").slice(0, 10); };
-        /* today's own forming bar must not be part of the history it is judged against */
-        historyBySymbol[q.symbol] = bars.filter((b: any) => dayOf(b) < session);
-      } catch (_) { historyBySymbol[q.symbol] = []; }
-    });
+    const dayOf = (b: any) => { const t = b.t ?? b.time ?? b.date;
+      return typeof t === "number" ? new Date(t).toISOString().slice(0, 10) : String(t || "").slice(0, 10); };
+    /* the chart API's daily bars, 100 names a read: tf=1d&limit=N, answered under "series", t in epoch ms */
+    for (const group of groupsOf(candidates.map((q: any) => q.symbol))) {
+      const got = await readDaily(chartGet, group, CANDLE_DAYS);
+      /* today's own forming bar must not be part of the history it is judged against */
+      for (const sym of group) historyBySymbol[sym] = got[sym].bars.filter((b: any) => dayOf(b) < session);
+      const lost = group.filter((sym: string) => got[sym].failed);
+      if (lost.length) report.notes.push("daily bars did not answer for " + lost.length + " names: " + got[lost[0]].failed);
+    }
     /* M52 — the usual day comes out of the store, not out of this pass. One read of
        public.ticker_heartbeat_daily for the names under examination, newest row per name within the
        last fortnight (a month-old row would be a stale divisor wearing today's label). Whatever is

@@ -13,7 +13,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const get = async (u) => { const r = await fetch(u); if (!r.ok) return null; return r.json(); };
 const fmp = (path) => get(`https://financialmodelingprep.com${path}${path.includes("?") ? "&" : "?"}apikey=${FMP}`);
 const mas = (path) => MASSIVE ? get(`https://api.massive.com${path}${path.includes("?") ? "&" : "?"}apiKey=${MASSIVE}`) : null;
-const uni = await (await fetch("https://scintilla-massive-chart-api.fly.dev/universe", { headers: { Origin: "https://scintillahub.ai" } })).json();
+const uni = await (await fetch("https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api/universe", { headers: { Origin: "https://scintillahub.ai" } })).json();
 const asked = process.env.PEERS_TICKERS ? process.env.PEERS_TICKERS.split(",").map((t) => t.trim().toUpperCase()) : null;
 const want = (uni.symbols || []).filter((t) => !asked || asked.includes(t));
 console.error(`companies: ${want.length}`);

@@ -19,7 +19,7 @@ import { heartbeatRow, MIN_SESSIONS } from "../supabase/functions/heartbeat-dail
 const arg = (k, d = null) => { const i = process.argv.indexOf("--" + k); return i > 0 ? process.argv[i + 1] : d; };
 const has = (k) => process.argv.includes("--" + k);
 
-const CHART = process.env.SC_CHART_API || "https://scintilla-massive-chart-api.fly.dev";
+const CHART = process.env.SC_CHART_API || "https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api";
 const SB = process.env.SUPABASE_URL;
 const SERVICE = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const DAYS = Math.max(0, parseInt(arg("days", "504"), 10) || 0);

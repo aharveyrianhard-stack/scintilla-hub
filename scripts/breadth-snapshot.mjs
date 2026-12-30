@@ -14,7 +14,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const API = process.env.SC_CHART_API || "https://scintilla-massive-chart-api.fly.dev";
+const API = process.env.SC_CHART_API || "https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api";
 const argv = process.argv.slice(2);
 const arg = (k, d) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : d; };
 const OUT = arg("--out", "data/breadth");

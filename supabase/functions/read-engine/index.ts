@@ -38,7 +38,7 @@ function parseDD(dd:string){
 // cohort comparison by the age columns of its OWN row (R2 2026-10-05, see peersAge below).
 // ath_state/sr_tiers have no scheduled writer and a stale price basis (AAPL 305.26 vs 336 live) - that sentence is no
 // longer written and those tables are no longer read. A 'basis' section records all of the above per ticker.
-const GEIGER_URL='https://scintilla-massive-chart-api.fly.dev/geiger'
+const GEIGER_URL=(Deno.env.get('SC_CHART_API')||'https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api')+'/geiger'   // our own price service since the Fly exit (29 Dec 2026)
 const GEIGER_STALE_MS=45*60*1000        // Station: spineAge(provider /geiger, 45*60)
 const SOURCE_STALE_MS=24*3600*1000      // Hub READ tab: READ_STALE_MS
 const FUTURE_SKEW_MS=60*1000

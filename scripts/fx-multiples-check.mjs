@@ -9,7 +9,7 @@
    /stable/ routes only. Output: one JSON document on stdout. */
 const KEY = process.env.FMP_API_KEY || process.env.FMP_KEY;
 if (!KEY) { console.error("no FMP key in the environment"); process.exit(2); }
-const API = "https://scintilla-massive-chart-api.fly.dev", HUB = "https://scintillahub.ai", FMP = "https://financialmodelingprep.com/stable/";
+const API = "https://wadinxqplrggagkvrdag.supabase.co/functions/v1/chart-api", HUB = "https://scintillahub.ai", FMP = "https://financialmodelingprep.com/stable/";
 const args = process.argv.slice(2), sweep = args.includes("--sweep"), asked = args.filter((a) => !a.startsWith("--")).map((s) => s.toUpperCase());
 const get = async (ep, q) => {
   const qs = Object.entries(q).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");

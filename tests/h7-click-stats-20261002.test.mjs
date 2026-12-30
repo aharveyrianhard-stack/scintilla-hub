@@ -79,7 +79,7 @@ function statsApi(opts) {
   const o = opts || {};
   const s0 = page.indexOf("const fmtBig = "), s1 = page.indexOf("function statsActivityHTML"), s2 = page.indexOf("\n}\n", s1) + 3;
   assert.ok(s0 > 0 && s1 > s0 && s2 > s1);
-  const src = line(/^const MCAP_MAX_AGE_MS = [^\n]*/m) + fn("scCapAge") + fn("scCapTitle") + line(/^const rb = [^\n]*/m) + fn("volCellHTML") +
+  const src = line(/^function scSrcName[^\n]*/m) + line(/^const MCAP_MAX_AGE_MS = [^\n]*/m) + fn("scCapAge") + fn("scCapTitle") + line(/^const rb = [^\n]*/m) + fn("volCellHTML") +
     page.slice(s0, s2) + fn("statsTabHTML") +
     "return { stBarPos, stRange52, stBarHTML, stRuleHTML, stFillHTML, statsPriceHTML, statsFundHTML, statsBalHTML, statsActivityHTML, statsTabHTML };";
   return new Function("num", "esc", "todayISO", "fmtPxIdent", "fmtC", "fwdTrailPE", "notComparable", "prevClose", "hbRowFor", "hbPct", "fmtRevCell", "fmtRevLocal", "revTitle", "coBoardRow", "estNonUsd", "estCcy", src)(

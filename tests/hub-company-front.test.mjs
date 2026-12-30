@@ -49,7 +49,7 @@ test("a company opens on the tab this browser last used (GEIGER the first time);
 function chartKit(stored) {
   const store = { "hub.chart.range": stored };
   /* H2 — the tab also asks (once) whether the Station knows ?bare=hub and schedules its "last bar" stamp: stubbed here */
-  return new Function("esc", "lsGet", "coPaneModeProbe", "coChartStamp", "CO_HUB_PANE", "setTimeout", "const scChartFirstHold = () => {};   /* H2 — the sparkline pacer's hold: stubbed */\n" + FRONT_CONSTS + fn("coRange") + fn("coChartSrc") + fn("coChartTabHTML") +
+  return new Function("esc", "lsGet", "coPaneModeProbe", "coChartStamp", "CO_HUB_PANE", "setTimeout", "const scChartFirstHold = () => {};   /* H2 — the sparkline pacer's hold: stubbed */\n" + line(/^function scSrcName[^\n]*/m) + FRONT_CONSTS + fn("coRange") + fn("coChartSrc") + fn("coChartTabHTML") +
     "\nreturn { coRange, coChartSrc, coChartTabHTML };")(esc, (k) => (k in store ? store[k] : null), () => {}, () => {}, false, () => {});
 }
 test("the CHART tab is the Station chart pane, with five timeframes (H3, 1 Oct) and the remembered range", () => {
@@ -61,7 +61,7 @@ test("the CHART tab is the Station chart pane, with five timeframes (H3, 1 Oct) 
   /* R3 — the Lab's six-line RSI fan (rsi=1), whatever the timeframe (D2 had sent one line: rsi=<range>) */
   assert.match(html, /<iframe class="sc-cofr__frame" id="coChartFrame"[^>]*src="https:\/\/station\.scintillahub\.ai\/chart\/\?bare=hub&amp;t=MU&amp;range=4h&amp;clouds=1&amp;rsi=1&amp;bubble=1d%3A60"/);
   assert.match(html, /class="sc-cofr is-legacy"/, "until the Station answers that it knows ?bare=hub, its own toolbar is tucked under the Hub's row");
-  assert.match(html, /id="coChartAsOf">last bar …<\/span> · Massive/, "the bar source and its age are on the screen");
+  assert.match(html, /id="coChartAsOf">last bar …<\/span> · FMP/, "the bar source and its age are on the screen");
   assert.doesNotMatch(html, /tradingview/i, "never a TradingView embed");
   assert.equal(chartKit(null).coRange(null), "1D", "default 1D");
   assert.equal(chartKit("garbage").coRange("2m"), "1D", "a range outside the row falls back to 1D");
@@ -79,7 +79,7 @@ test("clicking a timeframe writes ONLY the iframe's src and the browser's memory
   btns.forEach((b) => { b.classList.o = b; });
   const saved = {};
   const run = new Function("a", "e", "el", "lsSet", "document", "LEFT_T", "esc", "coChartStamp",
-    "const scChartFirstHold = () => {};   /* H2 — the sparkline pacer's hold: stubbed */\n" + FRONT_CONSTS + fn("coRange") + fn("coChartSrc") + "\nswitch (\"corange\") {\n" + clickCase("corange") + "}");
+    "const scChartFirstHold = () => {};   /* H2 — the sparkline pacer's hold: stubbed */\n" + line(/^function scSrcName[^\n]*/m) + FRONT_CONSTS + fn("coRange") + fn("coChartSrc") + "\nswitch (\"corange\") {\n" + clickCase("corange") + "}");
   const e = { stopped: false, preventDefault() {}, stopPropagation() { this.stopped = true; } };
   run({ dataset: { r: "3D" } }, e, (id) => (id === "coChartFrame" ? frame : null), (k, v) => { saved[k] = v; },
     { querySelectorAll: () => btns }, "MU", esc, () => {});
@@ -182,7 +182,7 @@ test("sorting by REVENUE orders numerically; a name with no revenue sorts last b
 
 /* ── HF-3 · FUNDAMENTALS ────────────────────────────────────────────────────────────────────── */
 const fundKit = (rows) => new Function("S", "ALLROWS", "PRICES", "esc", "num", "fmtCap", "fmtC", "fmtPxIdent", "fmtRevCell", "fmtRevLocal", "revTitle",
-  FRONT_CONSTS + fn("coFundSrc") + fn("coBoardRow") + fn("coFundLineHTML") + fn("coFundSrcHTML") + fn("coFundTabHTML") + "\nreturn { coFundTabHTML, coFundLineHTML };")(
+  line(/^function scSrcName[^\n]*/m) + FRONT_CONSTS + fn("coFundSrc") + fn("coBoardRow") + fn("coFundLineHTML") + fn("coFundSrcHTML") + fn("coFundTabHTML") + "\nreturn { coFundTabHTML, coFundLineHTML };")(
   { rows }, [], {}, esc, num, fmtCap, (c) => (c >= 0 ? "+" + c.toFixed(2) + "%" : "(" + Math.abs(c).toFixed(2) + "%)"), (p) => p.toFixed(2), revKit.fmtRevCell, revKit.fmtRevLocal, revKit.revTitle);
 test("FUNDAMENTALS embeds the Station's fundamentals shell under one line of the Hub's own numbers", () => {
   const html = fundKit([{ t: "MU", price: 157.2, c: -1.25, rev: 90274000000, revAsOf: 1789884421, mc: 1041730560000 }]).coFundTabHTML("MU");
@@ -193,7 +193,7 @@ test("FUNDAMENTALS embeds the Station's fundamentals shell under one line of the
   assert.match(ln, /<i>REVENUE TTM<\/i>\$90\.3B/);
   assert.match(ln, /<i>MKT CAP<\/i>\$1\.0T/);
   /* H2 — which numbers are Massive and which are FMP, with FMP's write date, on the screen */
-  assert.match(ln, /<i>PRICE · DAY<\/i>Massive · live quote &nbsp;·&nbsp; <i>FUNDAMENTALS<\/i>FMP · updated Sep \d+, 2026/);
+  assert.match(ln, /<i>PRICE · DAY<\/i>FMP · once a minute &nbsp;·&nbsp; <i>FUNDAMENTALS<\/i>FMP · updated Sep \d+, 2026/);
   const tsm = fundKit([{ t: "TSM", price: 300, c: 0.5, rev: null, revCcy: "TWD", revLocal: 4450400000000, mc: 1.5e12 }]).coFundTabHTML("TSM");
   assert.match(tsm, /<i>REVENUE TTM<\/i>TWD 4\.5T/, "one company, its own currency, written with its code");
   const none = fundKit([]).coFundTabHTML("ZZZZ");
