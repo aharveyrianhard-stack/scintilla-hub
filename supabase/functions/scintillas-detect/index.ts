@@ -108,6 +108,11 @@ Deno.serve(async (req) => {
       : (qRaw && typeof qRaw === "object" ? Object.entries(qRaw).map(([sym, q]: any) => ({ ...(q || {}), symbol: (q && q.symbol) || sym })) : []))
       .map((q: any) => ({ ...q, prev_close: q.prev_close ?? q.previous_close })) as any[];
     let candidates = qRows.filter((q) => Number.isFinite(+q.price) && Number.isFinite(+q.prev_close) && +q.prev_close > 0);
+    /* A move belongs to the day its price was made. On Christmas Day 2026 five names were listed at 08:00 with
+       24 December's move as the day's. A price of an earlier session is no move of this one. */
+    const priced = candidates.length;
+    candidates = candidates.filter((q) => !q.price_session_et || q.price_session_et === session);
+    if (candidates.length < priced) report.notes.push((priced - candidates.length) + " of " + priced + " names have no price of this session yet");
     if (mode === "intraday") {
       const before = candidates.length;
       candidates = candidates.filter((q) => Math.abs(+q.price / +q.prev_close - 1) * 100 >= PREFILTER_PCT);
