@@ -251,9 +251,12 @@ def make_read(kind, hours, stamp=None):
     out = ["---", "type: read", "kind: " + kind, "date: " + now.strftime("%Y-%m-%d"), "tickers: " + json.dumps(names), "---", "", "# " + str(d.get("title")), "", "**" + str(d.get("takeaway")) + "**", ""] + ["- " + str(x) for x in d.get("points") or []] + ["", "## Names", ""] + ["- [[" + str(n.get("t")) + "]] " + str(n.get("pct")) + "%: " + str(n.get("why")) for n in d.get("names") or []] + ["", "## Next", ""] + ["- " + str(x) for x in d.get("watch") or []] + [""]
     open(folder2 + "/" + now.strftime("%Y-%m-%d") + " " + kind + ".md", "w").write("\n".join(out))
     log("read", kind, rid, worker, len(head), "headlines")
+def market_closed(day):   # a holiday has no tape of its own: on Christmas Day 2026 three reads told the day before as today's. Calendar unreadable = an ordinary day
+    try: return any(r["is_trading_day"] is False for r in rest("market_calendar?select=is_trading_day&d=eq." + day))
+    except Exception as e: log("calendar unreadable", str(e)[:80]); return False
 def reads_due():
     now = datetime.datetime.now(NY); hm = now.hour * 60 + now.minute; wd = now.weekday()
-    if wd < 5:
+    if wd < 5 and 8 * 60 + 45 <= hm < 20 * 60 and not market_closed(now.strftime("%Y-%m-%d")):
         if 8 * 60 + 45 <= hm < 11 * 60: make_read("premarket", 17)
         if 12 * 60 + 30 <= hm < 15 * 60: make_read("midday", 5)
         if 16 * 60 + 20 <= hm < 20 * 60: make_read("close", 8)
