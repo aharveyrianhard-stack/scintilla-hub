@@ -19832,6 +19832,7 @@ function rgMarketOpen(){
   try{
     const now=new Date(), et=new Date(now.toLocaleString("en-US",{timeZone:"America/New_York"}));
     const d=et.getDay(), mins=et.getHours()*60+et.getMinutes();
+    if(typeof gsIsTradingDay==="function" && !gsIsTradingDay(gsNyClock(Date.now()).date)) return false;   // a market holiday: shut, not stale
     return d>=1 && d<=5 && mins>=570 && mins<=960;
   }catch(_){ return false; }
 }
@@ -28816,7 +28817,7 @@ loadSentiment(); setInterval(loadSentiment, 300000);
    if the equity feed is RED/stale in feed_health, the badge reads STALE instead of a
    hardcoded green LIVE. scFeedWatch polls feed_health and fires an audible + title
    alert the moment the equity feed goes down. */
-/* marketOpen — true during the regular US session (Mon–Fri 09:30–16:00 America/New_York).
+/* marketOpen — true during the regular US session (Mon–Fri 09:30–16:00 America/New_York, market holidays closed).
    Used so an idle equity feed after-hours reads CLOSED, not a red FEED DOWN fault. */
 function marketOpen(){
   try{
@@ -28825,6 +28826,7 @@ function marketOpen(){
     p.forEach(function(x){ if(x.type==="weekday")wd=x.value; else if(x.type==="hour")h=parseInt(x.value,10); else if(x.type==="minute")m=parseInt(x.value,10); });
     if(h===24)h=0;                                   // some engines emit "24" for midnight
     if(wd==="Sat"||wd==="Sun") return false;
+    if(typeof gsIsTradingDay==="function" && !gsIsTradingDay(gsNyClock(Date.now()).date)) return false;   // a market holiday is a closed market, not a dead feed
     var mins = h*60+m;
     return mins >= (9*60+30) && mins < (16*60);
   }catch(e){ return true; }                          // fail open → keep genuine fault behavior
